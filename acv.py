@@ -582,10 +582,9 @@ def make_handler(svc: Service):
         def static(self, path: str):
             if path in ('/', ''):
                 return self.send(302, b'', headers={'Location': '/app/'})
-            # Allowlist: files shipped in app/, under /app/, plus two root files. /listen.html sits outside the
-            # manifest scope (/app/) so an installed PWA opens it in the browser, where Read Aloud lives.
-            if path in ('/sw.js', '/listen.html'):
-                rel = path[1:]
+            # Allowlist: files shipped in app/, under /app/, plus the service worker at the root.
+            if path == '/sw.js':
+                rel = 'sw.js'
             elif path.startswith('/app/'):
                 rel = path[len('/app/'):] or 'index.html'
             else:

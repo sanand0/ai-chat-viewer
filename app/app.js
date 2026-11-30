@@ -176,7 +176,7 @@ function onRemoteState(/** @type {Set<string>} */ ids) {
     const view = S.views.get(id);
     if (view) { applyBookmarks(view); applyHighlights(view); }
   }
-  renderTabs();
+  renderRecent();
   scheduleLibrary();
 }
 
@@ -227,7 +227,7 @@ async function refreshIndex() {
       await db.putMany('index', changed.map(([, e]) => e));
       for (const id of removed) await db.del('index', id);
       scheduleLibrary();
-      renderTabs();
+      renderRecent();
     }
     await db.put('meta', S.meta, 'index');
     if (S.cur && changed.some(([, e]) => e.id === S.cur?.id)) checkForUpdate(S.cur.id);
@@ -433,7 +433,7 @@ function updateView(/** @type {View} */ view, /** @type {any} */ model) {
   if (anchor && anchor.m >= k) restoreAnchor(view, anchor);
   const added = model.msgs.length - old.length;
   if (visible && added > 0) showPill(view, `${added} new message${added > 1 ? 's' : ''} ↓`, old.length);
-  renderTabs();
+  renderRecent();
 }
 
 /**
@@ -758,7 +758,7 @@ async function openConv(/** @type {string} */ id, /** @type {{m?: number}} */ { 
   document.title = `${view.model.title || 'Chat'} · AI Chat Viewer`;
   $('#conv-title').textContent = view.model.title || S.byId.get(id)?.title || '';
   updateChrome();
-  renderTabs();
+  renderRecent();
   renderFreshness();
   maybeShowPill(view);
   const ms = performance.now() - t0;
@@ -956,9 +956,6 @@ function convMenu() {
   const url = model.url || entry?.url;
   openSheet(model.title || 'Chat', [
     ...(url ? [/** @type {[string,string,()=>any,string]} */ (['external-link', `Continue in ${srcName(model.source)}`, () => {}, url])] : []),
-    ['headphones', 'Listen: current response', () => openListen(id, 'one', currentResponse(view))],
-    ['headphones', 'Listen: unread', () => openListen(id, 'unread')],
-    ['headphones', 'Listen: whole chat', () => openListen(id, 'all')],
     ['sparkles', results ? 'Show everything' : 'Results only', () => setMode(mode, !results)],
     [pinned ? 'pin-off' : 'pin', pinned ? 'Unpin (allow expiry)' : 'Pin for offline', () => togglePin(id)],
     [unread ? 'check-check' : 'mail', unread ? 'Mark read' : 'Mark unread', () => markRead(id, !unread)],
@@ -970,11 +967,6 @@ function convMenu() {
   ]);
 }
 
-function currentResponse(/** @type {View} */ view) {
-  let i = currentAnchor(view)?.m ?? 0;
-  while (i < view.model.msgs.length - 1 && view.model.msgs[i].role === 'user') i++;
-  return i;
-}
 
 function markRead(/** @type {string} */ id, /** @type {boolean} */ read) {
   const e = S.byId.get(id);
@@ -984,7 +976,7 @@ function markRead(/** @type {string} */ id, /** @type {boolean} */ read) {
   const view = S.views.get(id);
   if (view && read) { view.upto = e.n - 1; markNew(view); hidePill(); }
   toast(read ? 'Marked read' : 'Marked unread');
-  renderTabs();
+  renderRecent();
   scheduleLibrary();
 }
 
@@ -997,20 +989,16 @@ async function togglePin(/** @type {string} */ id) {
 }
 
 // ------------------------------------------------------------------ listen
+/** Listen view: a plain article for Edge Read Aloud. scope: one (this response) | from (here to the end). */
 function openListen(/** @type {string} */ id, /** @type {string} */ scope, /** @type {number} */ i = 0) {
   const r = modeOf(id).r ? 1 : 0;
-  const url = `/listen.html#c=${encodeURIComponent(id)}&s=${scope}&m=${i}&p=${prefs.listenPrompts ? 1 : 0}&r=${r}`;
-  openListenUrl(url);
+  openListenUrl(`listen.html#c=${encodeURIComponent(id)}&s=${scope}&m=${i}&p=${prefs.listenPrompts ? 1 : 0}&r=${r}`);
 }
-/**
- * In an installed PWA, open Listen outside the app scope so Edge shows its browser UI (with Read Aloud).
- * In a normal tab, navigate in place so Back returns here.
- */
+/** Navigate in place (Back returns to the same paragraph). */
 function openListenUrl(/** @type {string} */ url) {
   if (S.cur) savePos(S.cur);
   flushStates();
-  if (matchMedia('(display-mode: standalone), (display-mode: minimal-ui)').matches) window.open(url, '_blank', 'noopener');
-  else location.assign(url);
+  location.assign(url);
 }
 
 // ------------------------------------------------------------------ library
@@ -1102,7 +1090,7 @@ function markHits(/** @type {string} */ text, /** @type {Set<number>} */ hits) {
   return out;
 }
 
-function rowHtml(/** @type {any} */ e, /** @type {string} */ q, /** @type {boolean} */ fuzzy, /** @type {string} */ sel, /** @type {boolean} */ current) {
+function rowHtml(/** @type {any} */ e, /** @type {string} */ q, /** @type {boolean} */ fuzzy, /** @type {string} */ sel, /** @type {boolean} */ current, opened = false) {
   const title = e.title || e.file;
   const t = !q ? escapeHtml(title) : markHits(title, fuzzy ? new Set(highlights(q, prepare([title])[0])) : exactHighlights(q, title));
   const unread = unreadOf(e);
@@ -1114,7 +1102,7 @@ function rowHtml(/** @type {any} */ e, /** @type {string} */ q, /** @type {boole
   return `<li><a class="row src-${e.source}${unread ? ' unread' : ''}${sel}${current ? ' current' : ''}" href="#/c/${encodeURIComponent(e.id)}" data-id="${escapeHtml(e.id)}">` +
     `<span class="src" title="${srcName(e.source)}">${badge(e.source)}</span><span class="t">${t}</span>` +
     (unread ? `<span class="badge" title="Unread messages">${unread} new</span>` : '<span></span>') +
-    `<span class="m"><span>${rel(updatedAt(e))}</span><span>${e.n} msg${e.n > 1 ? 's' : ''}</span><span>${bytes(e.size)}</span>${flags}</span>${progress}</a></li>`;
+    `<span class="m"><span>${opened ? `read ${rel(field(e.id, 'opened'))}` : rel(updatedAt(e))}</span><span>${e.n} msg${e.n > 1 ? 's' : ''}</span><span>${bytes(e.size)}</span>${flags}</span>${progress}</a></li>`;
 }
 
 function renderStatus() {
@@ -1142,12 +1130,23 @@ function renderFreshness() {
   $('#freshness').innerHTML = bits.join(' · ');
 }
 
-function renderTabs() {
-  const recent = S.entries.filter((e) => field(e.id, 'opened')).sort((a, b) => field(b.id, 'opened') - field(a.id, 'opened')).slice(0, 4);
-  $('#tabs').innerHTML = recent.map((e) =>
-    `<button role="tab" class="src-${e.source}${unreadOf(e) && e.id !== S.cur?.id ? ' dot' : ''}" data-id="${escapeHtml(e.id)}" aria-selected="${e.id === S.cur?.id}" title="${escapeHtml(e.title)}">` +
-    `<span class="ts">${srcName(e.source)}</span><span class="tt">${escapeHtml(e.title || e.file)}</span></button>`).join('');
+/**
+ * Recently opened chats, most recent first (S.recent[0] is usually the current one).
+ * Shown in a sheet, not a tab strip: a list I open and read before tapping can reorder freely
+ * (like Alt+Tab); a strip I tap by position can't.
+ */
+function renderRecent() {
+  const recent = S.entries.filter((e) => field(e.id, 'opened')).sort((a, b) => field(b.id, 'opened') - field(a.id, 'opened')).slice(0, 13);
   S.recent = recent.map((e) => e.id);
+  $('#recent-btn').classList.toggle('dot', recent.some((e) => e.id !== S.cur?.id && unreadOf(e) > 0));
+}
+
+function openRecent(focus = false) {
+  const list = S.recent.filter((id) => id !== S.cur?.id).slice(0, 12).map((id) => S.byId.get(id)).filter(Boolean);
+  $('#recent-list').innerHTML = list.map((e) => rowHtml(e, '', false, '', false, true)).join('') ||
+    '<li class="empty">Chats you open appear here.</li>';
+  /** @type {HTMLDialogElement} */ ($('#recent-dialog')).showModal();
+  if (focus) /** @type {HTMLElement | null} */ ($('#recent-list .row'))?.focus(); // keyboard: Enter flips back
 }
 
 // ------------------------------------------------------------------ feed (all unread, across agents)
@@ -1452,19 +1451,11 @@ function bind() {
   $('#go-back').addEventListener('click', goBack);
   $('#listen-btn').addEventListener('click', () => {
     if (S.route === 'feed') return listenFeed();
-    if (!S.cur) return;
-    const id = S.cur.id;
-    openSheet('Listen', [
-      ['headphones', 'Current response', () => openListen(id, 'one', currentResponse(/** @type {View} */ (S.cur)))],
-      ['headphones', 'From here to the end', () => openListen(id, 'from', currentAnchor(/** @type {View} */ (S.cur))?.m ?? 0)],
-      ['headphones', 'Unread responses', () => openListen(id, 'unread')],
-      ['headphones', 'Whole chat', () => openListen(id, 'all')],
-      ['rss', 'All unread chats (feed)', listenFeed],
-    ]);
+    if (S.cur) openListen(S.cur.id, 'from', currentAnchor(S.cur)?.m ?? 0);
   });
-  $('#tabs').addEventListener('click', (e) => {
-    const b = /** @type {HTMLElement} */ (e.target).closest('button');
-    if (b?.dataset.id) location.hash = `#/c/${b.dataset.id}`;
+  $('#recent-btn').addEventListener('click', () => openRecent());
+  $('#recent-dialog').addEventListener('click', (e) => {
+    if (/** @type {HTMLElement} */ (e.target).closest('a')) /** @type {HTMLDialogElement} */ ($('#recent-dialog')).close();
   });
   $('#pill').addEventListener('click', () => {
     const pill = $('#pill');
@@ -1543,7 +1534,7 @@ let selTimer = 0;
 
 function listenFeed() {
   const h = Number(new URLSearchParams(location.hash.split('?')[1] ?? '').get('h') ?? 24);
-  openListenUrl(`/listen.html#feed=1&h=${h}&p=${prefs.listenPrompts ? 1 : 0}`);
+  openListenUrl(`listen.html#feed=1&h=${h}&p=${prefs.listenPrompts ? 1 : 0}`);
 }
 
 async function onViewsClick(/** @type {MouseEvent} */ e) {
@@ -1612,18 +1603,10 @@ function bindKeys() {
       switching = switching < 0 ? (e.shiftKey ? n - 1 : 1) : (switching + (e.shiftKey ? n - 1 : 1)) % n;
       return showSwitcher();
     }
-    if (e.altKey && /^[1-4]$/.test(e.key)) { const id = S.recent[Number(e.key) - 1]; if (id) location.hash = `#/c/${id}`; return; }
-    if (e.altKey && (e.key === ']' || e.key === '[')) {
-      const r = S.recent;
-      const k = r.indexOf(S.cur?.id ?? '');
-      const id = r[(k + (e.key === ']' ? 1 : r.length - 1)) % r.length];
-      if (id) location.hash = `#/c/${id}`;
-      return;
-    }
     if (e.altKey && e.key === 'ArrowLeft' && S.cur?.back.length) { e.preventDefault(); return goBack(); }
     if (typing || e.ctrlKey || e.metaKey || e.altKey || document.querySelector('dialog[open]')) return;
     const keys = {
-      '/': showLibrary, j: () => stepPrompt(1), k: () => stepPrompt(-1), n: () => stepMessage(1), N: () => stepMessage(-1),
+      '/': showLibrary, e: () => openRecent(true), j: () => stepPrompt(1), k: () => stepPrompt(-1), n: () => stepMessage(1), N: () => stepMessage(-1),
       b: goBack, s: () => setMode('scan'), r: () => setMode('read'), p: () => setMode('prompts'),
       x: () => setMode(modeOf(S.cur?.id ?? '').m, !modeOf(S.cur?.id ?? '').r), g: openPrompts,
       l: () => $('#listen-btn').click(), u: () => S.cur && markRead(S.cur.id, false),
@@ -1667,7 +1650,7 @@ async function start() {
   S.syncCursor = sync?.cursor ?? 0;
   S.pins = new Set(pins ?? []);
   S.cached = new Map(cached);
-  renderTabs();
+  renderRecent();
   renderStatus();
   route();
   if (!location.hash || location.hash === '#/') renderLibrary();

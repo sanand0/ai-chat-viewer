@@ -34,8 +34,8 @@ graphene (primary)                            plutonium (canonical origin)      
 - Position is stored as message + paragraph + offset (with a text snippet). It survives reloads, resizes, font changes, file changes and cache expiry, and syncs across devices.
 - New messages never move the page. A "N new messages" pill and NEW tags appear instead.
 - Prompt navigator (tap the title), previous/next prompt, Back to where I was, a sticky current prompt and time left.
-- Four recent-chat tabs, `Ctrl+P`, `Ctrl+Tab` (hold to cycle), `Alt+1…4`, `j`/`k`, `?` for help.
-- Listen view (`/listen.html`, outside the PWA scope, so an installed app opens it in the browser where Read Aloud lives): current response, from here, unread or whole chat. There's also an **unread feed** across chats (`#/feed`) that you can read or listen to.
+- Switching: the dock's **Recent** button (`e`) lists the last 12 chats, most recent first, with unread counts and progress. The chat you just left is always on top, so flipping between two takes two taps. It's a sheet rather than tabs, because a list you read before tapping can reorder freely; a strip you tap by position can't. Also `Ctrl+P`, `Ctrl+Tab` (hold to go further back), `j`/`k`, `?` for help.
+- Listen (`/app/listen.html`): one tap on the headphones turns the chat, from where you are, into a plain article for Edge Read Aloud. It has no controls, tool logs or code, and Back returns to the same paragraph. A message's ⋮ menu offers *Listen to this*. The **unread feed** across chats (`#/feed`) has *Listen to all*.
 - Bookmarks, highlights (CSS Custom Highlight API, so the DOM is untouched), deep links (`#/c/<id>?m=12`), copy prompt + reply as Markdown or text, and export of highlights as Markdown.
 - Offline: the app shell is in the service worker. The index and reading state are kept forever; chats are kept 7 days after last access unless pinned. Recent and updated chats are prefetched.
 - Sync: local first, debounced, retried with backoff and on reconnect. Merges per chat and field by the time of the actual user edit.
@@ -59,7 +59,7 @@ just dev          # local loopback server at http://127.0.0.1:8799/app/ (Graphen
 
 - Tailnet-only (no Funnel). Plutonium's service listens on loopback, requires `Tailscale-User-Login` ∈ `config.users`, and checks `Host` (DNS-rebinding guard).
 - The only write is `POST /api/state`. It requires a same-origin `Origin` and `Sec-Fetch-Site`, `application/json`, an allowlisted field and ID format, and size limits.
-- Static files come from an allowlist (`app/`, `/sw.js`, `/listen.html`). Chats are served as `text/plain` with `CSP: sandbox` and `nosniff`.
+- Static files come from an allowlist (`app/`, `/sw.js`). Chats are served as `text/plain` with `CSP: sandbox` and `nosniff`.
 - The app's CSP is `script-src 'self'`, with no external resources. Markdown is rendered escape-by-default: raw HTML is escaped, apart from a few attribute-less formatting tags and `<details>`. Links are http(s)/mailto only, and remote images are shown as links, never loaded.
 - The Graphene mirror (`:8443`) has no identity check of its own. Anything on the tailnet can read it, which today means only my devices (`root.node@`). If the tailnet is shared, restrict `graphene:8443` with a grant in the Tailscale ACL.
 - Conversation data, configs with state and the SQLite DB are never in this repo (`.gitignore`).
@@ -83,13 +83,6 @@ Parsing lives in `app/parse.js` (`roleLines`, `readHeader`, `parseConversation` 
 | Cold open of a 1.8 MB chat (fetch + worker parse) | ~0.7 s |
 | Graphene failover | first request 85 ms, then 21 ms (Graphene marked down) |
 
-## Edge Read Aloud: phone test checklist
+## Edge Read Aloud
 
-Not yet verified on the phone (Redmi Note 14 Pro). Check these in Edge on Android:
-
-1. Installed PWA → chat → headphones → *Whole chat*. Does the Listen page open in an Edge tab with **Read aloud** in the menu?
-2. Turn on airplane mode, then repeat. Does it still open (cached), and which voices work?
-3. A long chat (e.g. *Optimizing developer workflows…*): does it read past 20 minutes, and can you skip by paragraph?
-4. In the app, open a message's ⋮ menu → *Select text*. Does Edge offer *Read aloud* for the selection?
-
-If Edge hides Read Aloud for out-of-scope pages, change `display` to `minimal-ui` in `app/manifest.webmanifest`, or open Listen from a normal Edge tab.
+Use the app from an Edge home-screen shortcut, not an installed app: in a normal Edge tab, Read Aloud is in the menu. The manifest uses `"display": "browser"` to match. Read Aloud reads the Listen page from the top, which is where you were in the chat.

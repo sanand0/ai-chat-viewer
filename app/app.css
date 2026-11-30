@@ -1,6 +1,6 @@
 /* AI Chat Viewer: a reading room for agent conversations.
    Typography and paper tones borrow from Kindle / Readwise Reader (serif measure, warm paper, highlighter);
-   navigation borrows from VS Code (tabs, quick open, monospace metadata labels). */
+   navigation borrows from VS Code (recent list, quick open, monospace metadata labels). */
 
 @font-face { font-family: "Literata"; src: url(fonts/literata-latin-wght-normal.woff2) format("woff2"); font-weight: 200 900; font-display: swap; unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
 @font-face { font-family: "Literata"; src: url(fonts/literata-latin-ext-wght-normal.woff2) format("woff2"); font-weight: 200 900; font-display: swap; unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF; }
@@ -17,7 +17,7 @@
   --sans: "IBM Plex Sans", "Segoe UI", system-ui, sans-serif;
   --mono: "JetBrains Mono", ui-monospace, "Cascadia Mono", Menlo, monospace;
   --bar-h: 54px;
-  --dock-h: 104px;
+  --dock-h: 56px;
   --lib-w: 360px;
   --chatgpt: light-dark(#086b52, #3cc39b);
   --claude: light-dark(#9a4322, #e58a62);
@@ -169,17 +169,10 @@ body.lib-open #library { display: flex; }
 }
 body.chrome-hidden #dock { transform: translateY(calc(100% - 4px)); }
 body.chrome-hidden #bar { transform: translateY(-100%); }
-#tabs { display: flex; gap: 2px; padding: 4px 4px 0; }
-#tabs button {
-  flex: 1 1 0; min-width: 0; border: 0; background: transparent; border-radius: 8px 8px 0 0; padding: 0.35rem 0.5rem 0.3rem;
-  text-align: left; color: var(--muted); border-top: 2px solid transparent; min-height: 42px; position: relative;
-}
-#tabs button .tt { display: block; font-size: 0.78rem; line-height: 1.25; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-#tabs button .ts { display: block; font: 600 0.58rem var(--mono); text-transform: uppercase; letter-spacing: 0.06em; }
-#tabs button[aria-selected="true"] { background: var(--surface); color: var(--ink); }
-#tabs .src-chatgpt { border-top-color: var(--chatgpt); }
-#tabs .src-claude { border-top-color: var(--claude); }
-#tabs .dot::after { content: ""; position: absolute; top: 6px; right: 6px; width: 7px; height: 7px; border-radius: 50%; background: var(--new); }
+#recent-btn.dot { position: relative; }
+#recent-btn.dot::after { content: ""; position: absolute; top: 10px; right: 12px; width: 7px; height: 7px; border-radius: 50%; background: var(--new); }
+#recent-list { list-style: none; margin: 0; padding: 0 0.5rem 0.25rem; }
+#recent-dialog > .text-btn { display: block; text-align: center; text-decoration: none; padding-bottom: 1rem; }
 .nav-row { display: flex; align-items: center; justify-content: space-between; padding: 0 0.25rem; height: 52px; }
 .nav-row .icon-btn { min-width: 52px; min-height: 48px; }
 #position { flex: 1; border: 0; background: none; font: 0.72rem var(--mono); color: var(--muted); min-height: 48px; }

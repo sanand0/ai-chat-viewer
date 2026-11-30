@@ -81,13 +81,13 @@
       <button id="sel-link"><svg class="i"><use href="icons.svg#link"/></svg> Link</button>
     </div>
     <nav id="dock" aria-label="Navigation">
-      <div id="tabs" role="tablist" aria-label="Recent chats"></div>
       <div class="nav-row">
+        <button class="icon-btn" id="recent-btn" title="Recent chats (e, Ctrl+Tab)"><svg class="i"><use href="icons.svg#history"/></svg></button>
         <button class="icon-btn" id="prev-prompt" title="Previous prompt (k)"><svg class="i"><use href="icons.svg#chevron-up"/></svg></button>
         <button class="icon-btn" id="go-back" title="Back to where I was (Alt+←)" disabled><svg class="i"><use href="icons.svg#undo-2"/></svg></button>
         <button id="position" title="Prompt list"></button>
         <button class="icon-btn" id="next-prompt" title="Next prompt (j)"><svg class="i"><use href="icons.svg#chevron-down"/></svg></button>
-        <button class="icon-btn" id="listen-btn" title="Listen (l)"><svg class="i"><use href="icons.svg#headphones"/></svg></button>
+        <button class="icon-btn" id="listen-btn" title="Listen from here (l)"><svg class="i"><use href="icons.svg#headphones"/></svg></button>
       </div>
     </nav>
   </main>
@@ -95,6 +95,12 @@
   <dialog id="prompts-dialog" closedby="any" aria-labelledby="prompts-title">
     <header><h2 id="prompts-title">Prompts</h2><button class="icon-btn" value="close" formmethod="dialog" data-close><svg class="i"><use href="icons.svg#x"/></svg></button></header>
     <ol id="prompt-list"></ol>
+  </dialog>
+
+  <dialog id="recent-dialog" closedby="any" aria-labelledby="recent-title">
+    <header><h2 id="recent-title">Recent</h2><button class="icon-btn" data-close><svg class="i"><use href="icons.svg#x"/></svg></button></header>
+    <ol id="recent-list"></ol>
+    <a class="text-btn" href="#/">All chats</a>
   </dialog>
 
   <dialog id="sheet" closedby="any" aria-label="Actions">
@@ -127,8 +133,8 @@
     <header><h2 id="help-title">Keyboard</h2><button class="icon-btn" data-close><svg class="i"><use href="icons.svg#x"/></svg></button></header>
     <dl class="keys">
       <dt><kbd>Ctrl</kbd>+<kbd>P</kbd> / <kbd>/</kbd></dt><dd>Find a chat</dd>
-      <dt><kbd>Ctrl</kbd>+<kbd>Tab</kbd> / <kbd>Alt</kbd>+<kbd>]</kbd></dt><dd>Switch to recent chat (hold <kbd>Ctrl</kbd> to cycle)</dd>
-      <dt><kbd>Alt</kbd>+<kbd>1</kbd>…<kbd>4</kbd></dt><dd>Open tab 1–4</dd>
+      <dt><kbd>e</kbd></dt><dd>Recent chats</dd>
+      <dt><kbd>Ctrl</kbd>+<kbd>Tab</kbd></dt><dd>Previous chat (hold <kbd>Ctrl</kbd> and press <kbd>Tab</kbd> again to go further back)</dd>
       <dt><kbd>j</kbd> / <kbd>k</kbd></dt><dd>Next / previous prompt</dd>
       <dt><kbd>n</kbd> / <kbd>N</kbd></dt><dd>Next / previous message</dd>
       <dt><kbd>Alt</kbd>+<kbd>←</kbd> / <kbd>b</kbd></dt><dd>Back to where I was</dd>
@@ -136,7 +142,7 @@
       <dt><kbd>s</kbd> <kbd>r</kbd> <kbd>p</kbd></dt><dd>Scan / Read / Prompts mode</dd>
       <dt><kbd>x</kbd></dt><dd>Results only</dd>
       <dt><kbd>g</kbd></dt><dd>Prompt list</dd>
-      <dt><kbd>l</kbd></dt><dd>Listen view</dd>
+      <dt><kbd>l</kbd></dt><dd>Listen from here</dd>
       <dt><kbd>u</kbd></dt><dd>Mark chat unread</dd>
       <dt><kbd>?</kbd></dt><dd>This help</dd>
     </dl>

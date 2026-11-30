@@ -8,7 +8,7 @@ const SHELL = [
   '/app/vendor/marked.esm.js', '/app/icons.svg', '/app/icon.svg', '/app/icon-192.png', '/app/manifest.webmanifest',
   '/app/fonts/literata-latin-wght-normal.woff2', '/app/fonts/literata-latin-wght-italic.woff2',
   '/app/fonts/literata-latin-ext-wght-normal.woff2', '/app/fonts/jetbrains-mono-latin-wght-normal.woff2', '/app/fonts/ibm-plex-sans-latin-wght-normal.woff2',
-  '/listen.html', '/app/listen.js', '/app/listen.css',
+  '/app/listen.html', '/app/listen.js', '/app/listen.css',
 ];
 
 self.addEventListener('install', (e) => {
@@ -24,7 +24,6 @@ self.addEventListener('activate', (e) => {
 self.addEventListener('fetch', (e) => {
   const url = new URL(e.request.url);
   if (e.request.method !== 'GET' || url.origin !== location.origin || url.pathname.startsWith('/api/')) return;
-  // App navigations (any /app/ URL, with any hash) get the shell.
-  const key = e.request.mode === 'navigate' && url.pathname.startsWith('/app/') ? '/app/' : url.pathname;
+  const key = url.pathname === '/app/index.html' ? '/app/' : url.pathname; // hash routes never reach the server
   e.respondWith(caches.open(CACHE).then(async (cache) => (await cache.match(key)) ?? fetch(e.request)));
 });

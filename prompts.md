@@ -98,8 +98,9 @@ Clean up any redundant files / code. Commit (including prompts.md).
 
 ---
 
-A few tweaks.
+The 4 recent tabs at the bottom aren't a great interface. It keeps jumping around. I had assumed they're like browser tabs, but clearly not.
+This may not be the best paradigm. What's a better interface? Maybe a popup that shows the most recently visited conversations? Something else?
 
-- When r
+Also, Read Aloud works directly because I created a shortcut to Edge rather than installing it as an app. So, if you think it's worth removing some of the Read Aloud additional functionality to simplify the app, we can do that.
 
 <!-- claude --resume 620c08b0-da47-481e-8951-29ea970ef233 -->

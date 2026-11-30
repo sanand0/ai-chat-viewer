@@ -1,6 +1,6 @@
 // @ts-check
 // Listen view: renders responses from the offline cache as one plain article for Edge Read Aloud.
-// #c=<id>&s=one|from|unread|all&m=<i>&p=<include prompts>&r=<results only>   or   #feed=1&h=<hours>&p=..
+// #c=<id>&s=one|from&m=<i>&p=<include prompts>&r=<results only>   or   #feed=1&h=<hours>&p=..
 import * as db from './db.js';
 import { escapeHtml } from './parse.js';
 
@@ -88,18 +88,18 @@ async function main() {
     document.title = `Listen: unread feed`;
     article.innerHTML = `<p class="meta">Unread from ${list.length - missing} chats · about ${Math.round(words / WPM)} minutes` +
       (missing ? ` · ${missing} not cached offline` : '') + `</p>${html || '<p>Nothing unread.</p>'}`;
-    back.href = `/app/#/feed?h=${hours}`;
+    back.href = `./#/feed?h=${hours}`;
     return;
   }
   const id = params.get('c') ?? '';
-  const [model, entry, state] = await Promise.all([db.get('convs', id), db.get('index', id), db.get('state', id)]);
-  back.href = `/app/#/c/${encodeURIComponent(id)}`;
+  const model = await db.get('convs', id);
+  back.href = `./#/c/${encodeURIComponent(id)}`;
   if (!model) { article.innerHTML = '<p>This chat is not cached on this device. Open it in the app first.</p>'; return; }
-  const scope = params.get('s') ?? 'all';
+  const scope = params.get('s') ?? 'from';
   const m = Number(params.get('m') ?? 0);
   const results = params.get('r') === '1';
-  const s = section(model, pick(model, scope, m, unreadFrom(state, entry ?? { n: model.msgs.length })), results);
-  const label = { one: 'One response', from: 'From here', unread: 'Unread responses', all: 'Whole chat' }[scope] ?? '';
+  const s = section(model, pick(model, scope, m, 0), results);
+  const label = { one: 'One response', from: 'From here' }[scope] ?? '';
   document.title = `Listen: ${model.title}`;
   article.innerHTML = `<h1>${escapeHtml(model.title || 'Untitled')}</h1>` +
     `<p class="meta">${SOURCES[model.source] ?? model.source} · ${label} · about ${Math.max(1, Math.round(s.words / WPM))} min</p>` +

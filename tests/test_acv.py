@@ -194,7 +194,8 @@ class Http(unittest.TestCase):
         status, headers, body = self.req('GET', '/sw.js')
         self.assertEqual(status, 200)
         self.assertNotIn(b'__VERSION__', body)
-        for path in ['/acv.py', '/app/../acv.py', '/deploy/config.plutonium.json', '/index.html']:
+        self.assertEqual(self.req('GET', '/app/listen.html')[0], 200)
+        for path in ['/acv.py', '/app/../acv.py', '/deploy/config.plutonium.json', '/index.html', '/listen.html']:
             self.assertEqual(self.req('GET', path)[0], 404, path)
 
     def test_index_merge_prefers_newest_and_delta(self):

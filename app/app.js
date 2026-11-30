@@ -32,8 +32,7 @@ const S = {
   /** @type {Map<string, {id: string, f: Record<string, {v: any, t: number}>, dirty: string[]}>} */ states: new Map(),
   /** @type {Map<string, View>} */ views: new Map(),
   /** @type {View | null} */ cur: null,
-  /** @type {Map<string, {mtime: number, accessed: number, pinned?: boolean}>} */ cached: new Map(),
-  /** @type {Set<string>} */ pins: new Set(),
+  /** @type {Map<string, {mtime: number, accessed: number}>} */ cached: new Map(),
   device: localStorage.getItem('acv-device') || '',
   syncCursor: 0,
   lastSync: 0,
@@ -79,7 +78,7 @@ function toast(/** @type {string} */ msg, ms = 1800) {
 }
 
 // ------------------------------------------------------------------ reading state (synced)
-const SYNCED = new Set(['pos', 'read', 'expand', 'details', 'bookmarks', 'highlights', 'opened', 'mode']);
+const SYNCED = new Set(['pos', 'read', 'expand', 'details', 'bookmarks', 'highlights', 'opened', 'mode', 'star']);
 
 function stateOf(/** @type {string} */ id) {
   let rec = S.states.get(id);
@@ -115,6 +114,14 @@ function unreadOf(/** @type {any} */ e) {
   const n = Math.max(0, e.n - 1 - (r.u ?? -1));
   return r.m ? Math.max(1, n) : n;
 }
+/** Starred chats sync across devices and stay offline on each one (never evicted, always prefetched). */
+const isStarred = (/** @type {string} */ id) => !!field(id, 'star');
+/** The star value is also the chat's place in the Starred list (higher = nearer the top); a legacy `true` ranks by when it was set. */
+function starKey(/** @type {string} */ id) {
+  const s = S.states.get(id)?.f.star;
+  return !s?.v ? 0 : typeof s.v === 'number' ? s.v : s.t || 1;
+}
+const byStarKey = (/** @type {any} */ a, /** @type {any} */ b) => starKey(b.id) - starKey(a.id);
 const isUpdated = (/** @type {any} */ e) => unreadOf(e) > 0 || (field(e.id, 'opened') ?? Infinity) < e.mtime;
 
 // ------------------------------------------------------------------ sync
@@ -176,6 +183,7 @@ function onRemoteState(/** @type {Set<string>} */ ids) {
     const view = S.views.get(id);
     if (view) { applyBookmarks(view); applyHighlights(view); }
   }
+  if ([...ids].some(isStarred)) prefetch();
   renderRecent();
   scheduleLibrary();
 }
@@ -951,13 +959,13 @@ function convMenu() {
   const { id, model } = view;
   const entry = S.byId.get(id);
   const { m: mode, r: results } = modeOf(id);
-  const pinned = S.pins.has(id);
+  const starred = isStarred(id);
   const unread = entry && unreadOf(entry) > 0;
   const url = model.url || entry?.url;
   openSheet(model.title || 'Chat', [
     ...(url ? [/** @type {[string,string,()=>any,string]} */ (['external-link', `Continue in ${srcName(model.source)}`, () => {}, url])] : []),
     ['sparkles', results ? 'Show everything' : 'Results only', () => setMode(mode, !results)],
-    [pinned ? 'pin-off' : 'pin', pinned ? 'Unpin (allow expiry)' : 'Pin for offline', () => togglePin(id)],
+    [starred ? 'star-off' : 'star', starred ? 'Unstar' : 'Star (keeps it offline)', () => toggleStar(id)],
     [unread ? 'check-check' : 'mail', unread ? 'Mark read' : 'Mark unread', () => markRead(id, !unread)],
     ['link', 'Copy link', () => copy(`${location.origin}/app/#/c/${id}`, 'Link copied')],
     ['refresh-cw', 'Check for updates', () => checkForUpdate(id, true)],
@@ -980,12 +988,145 @@ function markRead(/** @type {string} */ id, /** @type {boolean} */ read) {
   scheduleLibrary();
 }
 
-async function togglePin(/** @type {string} */ id) {
-  S.pins.has(id) ? S.pins.delete(id) : S.pins.add(id);
-  await db.put('meta', [...S.pins], 'pins');
-  if (S.pins.has(id) && !S.cached.has(id)) await loadModel(id).catch(() => {});
-  toast(S.pins.has(id) ? 'Pinned for offline' : 'Unpinned');
+async function toggleStar(/** @type {string} */ id) {
+  const on = !isStarred(id);
+  // New stars go to the top of the Starred list.
+  setField(id, 'star', on ? Math.max(now(), ...S.entries.map((e) => starKey(e.id) + 1)) : false);
+  for (const b of $$(`.star[data-id="${CSS.escape(id)}"]`)) setStarButton(b, on);
   scheduleLibrary();
+  if (on && !S.cached.has(id)) await loadModel(id).catch(() => {});
+}
+function setStarButton(/** @type {Element} */ b, /** @type {boolean} */ on) {
+  b.classList.toggle('on', on);
+  b.setAttribute('aria-pressed', String(on));
+  b.setAttribute('title', on ? 'Unstar' : 'Star (keeps it offline)');
+}
+
+/**
+ * Put `id` where it sits in `ids` (the Starred list, top first) by giving it a key between its neighbours.
+ * Only the moved chat changes, so reorders on different devices merge per chat. Respaces all if a gap runs out.
+ */
+function placeStar(/** @type {string} */ id, /** @type {string[]} */ ids) {
+  const k = ids.indexOf(id);
+  const above = k > 0 ? starKey(ids[k - 1]) : null;
+  const below = k < ids.length - 1 ? starKey(ids[k + 1]) : null;
+  const key = above === null ? (below ?? now()) + 60e3 : below === null ? Math.max(above / 2, above - 60e3) : (above + below) / 2;
+  if (above !== null && !(key < above && (below === null || key > below))) ids.forEach((x, i) => setField(x, 'star', now() - i * 60e3));
+  else setField(id, 'star', key);
+}
+
+// Drag to reorder the Starred list. Other rows slide apart to open a gap exactly where the row will land;
+// near the list's top/bottom edges it auto-scrolls, faster the deeper (and longer) you hold.
+/** @type {any} */ let drag = null;
+function startDrag(/** @type {HTMLElement} */ grip, /** @type {PointerEvent} */ ev) {
+  if (drag || ev.button > 0) return;
+  ev.preventDefault();
+  const scroller = $('#library');
+  const items = $$('#results > li').filter((li) => li.querySelector('.grip'));
+  const li = /** @type {HTMLElement} */ (grip.closest('li'));
+  const from = items.indexOf(li);
+  const contentY = (/** @type {number} */ y) => y - scroller.getBoundingClientRect().top + scroller.scrollTop;
+  drag = {
+    grip, li, items, from, to: from, scroller, contentY, pointerId: ev.pointerId,
+    h: li.offsetHeight, tops: items.map((x) => x.offsetTop), heights: items.map((x) => x.offsetHeight),
+    y0: contentY(ev.clientY), clientY: ev.clientY, held: 0, last: performance.now(), raf: 0,
+  };
+  try { grip.setPointerCapture(ev.pointerId); } catch { /* synthetic events */ }
+  // A dashed slot marks exactly where the row will land (positioned in #library's scroll coordinates, like offsetTop).
+  drag.slot = Object.assign(document.createElement('li'), { className: 'drop-slot' });
+  Object.assign(drag.slot.style, { top: `${drag.tops[from]}px`, left: `${li.offsetLeft}px`, width: `${li.offsetWidth}px`, height: `${drag.h}px` });
+  $('#results').append(drag.slot);
+  $('#results').classList.add('dragging');
+  li.classList.add('lifted');
+  drag.raf = requestAnimationFrame(dragFrame);
+}
+function dragMove(/** @type {PointerEvent} */ ev) {
+  if (!drag || ev.pointerId !== drag.pointerId) return;
+  drag.clientY = ev.clientY;
+  layoutDrag();
+}
+/** Position the lifted row under the pointer and shift the rows it has passed. */
+function layoutDrag() {
+  const d = drag;
+  // Keep the lifted row within the list: past either end it would grow the scroll area and auto-scroll into blank space.
+  const last = d.items.length - 1;
+  const dy = Math.max(d.tops[0] - d.tops[d.from], Math.min(d.tops[last] + d.heights[last] - d.h - d.tops[d.from], d.contentY(d.clientY) - d.y0));
+  const center = d.tops[d.from] + dy + d.h / 2;
+  // Target slot: how many other rows' midpoints (with the lifted row taken out) are above its centre.
+  let to = 0;
+  d.items.forEach((/** @type {HTMLElement} */ _, /** @type {number} */ i) => {
+    if (i === d.from) return;
+    const top = d.tops[i] - (i > d.from ? d.h : 0);
+    if (top + d.heights[i] / 2 < center) to++;
+  });
+  d.to = to;
+  d.dy = dy;
+  d.slot.style.top = `${to <= d.from ? d.tops[to] : d.tops[to] + d.heights[to] - d.h}px`;
+  d.li.style.transform = `translateY(${dy}px)`;
+  d.items.forEach((/** @type {HTMLElement} */ x, /** @type {number} */ i) => {
+    const shift = i > d.from && i <= to ? -d.h : i < d.from && i >= to ? d.h : 0;
+    if (i !== d.from) x.style.transform = shift ? `translateY(${shift}px)` : '';
+  });
+}
+function dragFrame(/** @type {number} */ t) {
+  const d = drag;
+  if (!d) return;
+  const dt = Math.min(50, t - d.last) / 16.7;
+  d.last = t;
+  const rect = d.scroller.getBoundingClientRect();
+  const top = Math.max(rect.top, $('.lib-search').getBoundingClientRect().bottom);
+  const zone = Math.min(96, rect.height / 4);
+  const depth = d.clientY < top + zone ? d.clientY - (top + zone) : d.clientY > rect.bottom - zone ? d.clientY - (rect.bottom - zone) : 0;
+  if (depth) {
+    d.held += dt;
+    const p = Math.min(1, Math.abs(depth) / zone);
+    // Gentle at the edge, quick deep in the zone, and it keeps accelerating while held for long lists.
+    const speed = (2 + 28 * p * p) * Math.min(4, 1 + d.held / 60) * dt;
+    const before = d.scroller.scrollTop;
+    d.scroller.scrollTop += Math.sign(depth) * speed;
+    if (d.scroller.scrollTop !== before) layoutDrag();
+  } else d.held = 0;
+  d.raf = requestAnimationFrame(dragFrame);
+}
+function endDrag(/** @type {boolean} */ commit) {
+  const d = drag;
+  if (!d) return;
+  cancelAnimationFrame(d.raf);
+  try { d.grip.releasePointerCapture(d.pointerId); } catch { /* already released */ }
+  const to = commit ? d.to : d.from;
+  // Settle the row into its gap, then re-render in the new order.
+  let settle = 0;
+  if (to > d.from) for (let i = d.from + 1; i <= to; i++) settle += d.heights[i];
+  else for (let i = to; i < d.from; i++) settle -= d.heights[i];
+  if (!commit) d.items.forEach((/** @type {HTMLElement} */ x) => { if (x !== d.li) x.style.transform = ''; });
+  d.li.classList.add('settling');
+  d.li.style.transform = `translateY(${settle}px)`;
+  const done = () => {
+    drag = null;
+    d.slot.remove();
+    $('#results').classList.remove('dragging');
+    if (to !== d.from) {
+      const ids = d.items.map((/** @type {HTMLElement} */ x) => /** @type {HTMLElement} */ (x.querySelector('.grip')).dataset.id);
+      const [id] = ids.splice(d.from, 1);
+      ids.splice(to, 0, id);
+      placeStar(id, ids);
+    }
+    renderLibrary();
+  };
+  matchMedia('(prefers-reduced-motion: reduce)').matches ? done() : setTimeout(done, 170);
+}
+/** Keyboard: arrows on the grip move the chat one place. */
+function nudgeStar(/** @type {HTMLElement} */ grip, /** @type {number} */ step) {
+  const ids = $$('#results .grip').map((g) => /** @type {string} */ (g.dataset.id));
+  const id = /** @type {string} */ (grip.dataset.id);
+  const k = ids.indexOf(id);
+  const to = Math.max(0, Math.min(ids.length - 1, k + step));
+  if (to === k) return;
+  ids.splice(k, 1);
+  ids.splice(to, 0, id);
+  placeStar(id, ids);
+  renderLibrary();
+  /** @type {HTMLElement | null} */ ($(`#results .grip[data-id="${CSS.escape(id)}"]`))?.focus();
 }
 
 // ------------------------------------------------------------------ listen
@@ -1012,7 +1153,7 @@ function filterFn(/** @type {string} */ f) {
   switch (f) {
     case 'unread': return (/** @type {any} */ e) => unreadOf(e) > 0;
     case 'updated': return isUpdated;
-    case 'pinned': return (/** @type {any} */ e) => S.pins.has(e.id);
+    case 'starred': return (/** @type {any} */ e) => isStarred(e.id);
     case 'saved': return (/** @type {any} */ e) => field(e.id, 'bookmarks')?.length || field(e.id, 'highlights')?.length;
     case 'offline': return (/** @type {any} */ e) => S.cached.has(e.id);
     case 'chatgpt': case 'claude': return (/** @type {any} */ e) => e.source === f;
@@ -1045,16 +1186,24 @@ function searchIndices(/** @type {string} */ q) {
 }
 
 function renderLibrary() {
+  if (drag) return; // endDrag re-renders
   const t0 = performance.now();
   const q = /** @type {HTMLInputElement} */ ($('#q')).value.trim();
   const f = currentFilter();
   const sort = /** @type {HTMLSelectElement} */ ($('#sort')).value;
+  // Starred without a search shows my own order (drag to change it), all of it.
+  const manual = f === 'starred' && !q;
+  const sortEl = /** @type {HTMLSelectElement} */ ($('#sort'));
+  sortEl.disabled = manual;
+  sortEl.title = manual ? 'Starred chats are in your order: drag ⠿ to rearrange' : '';
+  $('#results').classList.toggle('manual', manual);
   const keep = filterFn(f);
   const order = SORTS[/** @type {keyof typeof SORTS} */ (sort)] ?? SORTS.updated;
   // Typed words are title fragments (any order), shown in the chosen sort. "Relevance" ranks fuzzily, and
   // fuzzy ranking is also the fallback when no title contains every fragment (typos, scattered initials).
   let list, fuzzy = false;
-  if (!q) list = [...S.entries].sort(order);
+  if (manual) list = S.entries.filter((e) => isStarred(e.id)).sort(byStarKey);
+  else if (!q) list = [...S.entries].sort(order);
   else if (sort === 'relevance') { list = searchIndices(q).map((i) => S.entries[i]); fuzzy = true; }
   else {
     const hits = exact(q, S.prepared);
@@ -1062,13 +1211,13 @@ function renderLibrary() {
     else { list = searchIndices(q).map((i) => S.entries[i]); fuzzy = true; }
   }
   if (keep) list = list.filter(keep);
-  const shown = list.slice(0, S.shown);
+  const shown = manual ? list : list.slice(0, S.shown);
   const curId = S.cur?.id;
   const note = q && fuzzy && sort !== 'relevance' && list.length
     ? `<li class="note">No title contains all of those words. Closest matches:</li>` : '';
-  $('#results').innerHTML = note + shown.map((e, k) => rowHtml(e, q, fuzzy, k === 0 && q ? ' sel' : '', e.id === curId)).join('') ||
+  $('#results').innerHTML = note + shown.map((e, k) => rowHtml(e, q, fuzzy, k === 0 && q ? ' sel' : '', e.id === curId, false, manual)).join('') ||
     `<li class="empty">${S.entries.length ? 'No matches.' : 'Loading the index…'}</li>`;
-  /** @type {HTMLButtonElement} */ ($('#more-results')).hidden = list.length <= S.shown;
+  /** @type {HTMLButtonElement} */ ($('#more-results')).hidden = manual || list.length <= S.shown;
   $('#more-results').textContent = `Show more (${fmt(list.length - S.shown)})`;
   const unread = S.entries.filter((e) => unreadOf(e) > 0).length;
   $('#filters [data-f="unread"] .count').textContent = unread ? String(unread) : '';
@@ -1090,19 +1239,21 @@ function markHits(/** @type {string} */ text, /** @type {Set<number>} */ hits) {
   return out;
 }
 
-function rowHtml(/** @type {any} */ e, /** @type {string} */ q, /** @type {boolean} */ fuzzy, /** @type {string} */ sel, /** @type {boolean} */ current, opened = false) {
+function rowHtml(/** @type {any} */ e, /** @type {string} */ q, /** @type {boolean} */ fuzzy, /** @type {string} */ sel, /** @type {boolean} */ current, opened = false, grip = false) {
   const title = e.title || e.file;
   const t = !q ? escapeHtml(title) : markHits(title, fuzzy ? new Set(highlights(q, prepare([title])[0])) : exactHighlights(q, title));
   const unread = unreadOf(e);
   const r = field(e.id, 'read');
   const progress = r && e.n > 1 ? `<progress max="${e.n}" value="${Math.min(e.n, (r.u ?? -1) + 1)}"></progress>` : '';
-  const flags = (S.pins.has(e.id) ? `<span class="flag" title="Pinned offline">📌</span>` : '') +
-    (S.cached.has(e.id) ? `<span title="Available offline">⬇</span>` : '') +
-    (field(e.id, 'bookmarks')?.length || field(e.id, 'highlights')?.length ? `<span class="flag" title="Bookmarks / highlights">★</span>` : '');
-  return `<li><a class="row src-${e.source}${unread ? ' unread' : ''}${sel}${current ? ' current' : ''}" href="#/c/${encodeURIComponent(e.id)}" data-id="${escapeHtml(e.id)}">` +
+  const starred = isStarred(e.id);
+  const flags = (S.cached.has(e.id) ? `<span title="Available offline">⬇</span>` : '') +
+    (field(e.id, 'bookmarks')?.length || field(e.id, 'highlights')?.length ? `<span class="flag" title="Bookmarks / highlights"><svg class="i"><use href="icons.svg#bookmark"/></svg></span>` : '');
+  const star = `<button class="star${starred ? ' on' : ''}" data-id="${escapeHtml(e.id)}" aria-pressed="${starred}" title="${starred ? 'Unstar' : 'Star (keeps it offline)'}" aria-label="Star"><svg class="i"><use href="icons.svg#star"/></svg></button>`;
+  const html = `<li><a class="row src-${e.source}${unread ? ' unread' : ''}${sel}${current ? ' current' : ''}" href="#/c/${encodeURIComponent(e.id)}" data-id="${escapeHtml(e.id)}">` +
     `<span class="src" title="${srcName(e.source)}">${badge(e.source)}</span><span class="t">${t}</span>` +
     (unread ? `<span class="badge" title="Unread messages">${unread} new</span>` : '<span></span>') +
-    `<span class="m"><span>${opened ? `read ${rel(field(e.id, 'opened'))}` : rel(updatedAt(e))}</span><span>${e.n} msg${e.n > 1 ? 's' : ''}</span><span>${bytes(e.size)}</span>${flags}</span>${progress}</a></li>`;
+    `<span class="m"><span>${opened ? `read ${rel(field(e.id, 'opened'))}` : rel(updatedAt(e))}</span><span>${e.n} msg${e.n > 1 ? 's' : ''}</span><span>${bytes(e.size)}</span>${flags}</span>${progress}</a>${star}</li>`;
+  return grip ? html.replace('<li>', `<li><button class="grip" data-id="${escapeHtml(e.id)}" title="Drag to reorder (or focus and use ↑ ↓)" aria-label="Reorder"><svg class="i"><use href="icons.svg#grip-vertical"/></svg></button>`) : html;
 }
 
 function renderStatus() {
@@ -1366,20 +1517,20 @@ function showOutputs(/** @type {HTMLFormElement} */ form) {
 async function evict() {
   const cutoff = now() - CONTENT_TTL;
   for (const [id, c] of S.cached) {
-    if (c.accessed < cutoff && !S.pins.has(id) && !S.views.has(id)) { await db.del('convs', id); await db.del('raw', id); S.cached.delete(id); }
+    if (c.accessed < cutoff && !isStarred(id) && !S.views.has(id)) { await db.del('convs', id); await db.del('raw', id); S.cached.delete(id); }
   }
 }
 
 let prefetching = false;
-/** Keep likely-next chats offline: pinned, recently opened, recently updated + unread. */
+/** Keep likely-next chats offline: starred, recently opened, recently updated + unread. */
 async function prefetch() {
   if (prefetching || !navigator.onLine || /** @type {any} */ (navigator).connection?.saveData) return;
   prefetching = true;
   try {
     const opened = S.entries.filter((e) => field(e.id, 'opened') > now() - 14 * DAY).sort((a, b) => field(b.id, 'opened') - field(a.id, 'opened')).slice(0, 8);
     const fresh = S.entries.filter((e) => unreadOf(e) > 0 && updatedAt(e) > now() - 3 * DAY).sort((a, b) => updatedAt(b) - updatedAt(a)).slice(0, 10);
-    const pinned = S.entries.filter((e) => S.pins.has(e.id));
-    const want = [...new Map([...pinned, ...opened, ...fresh].map((e) => [e.id, e])).values()]
+    const starred = S.entries.filter((e) => isStarred(e.id));
+    const want = [...new Map([...starred, ...opened, ...fresh].map((e) => [e.id, e])).values()]
       .filter((e) => (S.cached.get(e.id)?.mtime ?? -1) < e.mtime && !S.views.has(e.id));
     for (const e of want) {
       await new Promise((r) => ('requestIdleCallback' in window ? requestIdleCallback(r, { timeout: 2000 }) : setTimeout(r, 200)));
@@ -1431,6 +1582,25 @@ function bind() {
     S.shown = PAGE;
     renderLibrary();
     if (S.route === 'library') history.replaceState(null, '', libraryUrl());
+  });
+  for (const list of [$('#results'), $('#recent-list')]) {
+    list.addEventListener('click', (e) => {
+      const b = /** @type {HTMLElement} */ (e.target).closest('.star');
+      if (b instanceof HTMLElement && b.dataset.id) toggleStar(b.dataset.id);
+    });
+  }
+  const results = $('#results');
+  results.addEventListener('pointerdown', (e) => {
+    const g = /** @type {HTMLElement} */ (e.target).closest('.grip');
+    if (g instanceof HTMLElement) startDrag(g, e);
+  });
+  results.addEventListener('pointermove', dragMove);
+  results.addEventListener('pointerup', (e) => { if (drag?.pointerId === e.pointerId) endDrag(true); });
+  results.addEventListener('pointercancel', (e) => { if (drag?.pointerId === e.pointerId) endDrag(false); });
+  results.addEventListener('keydown', (e) => {
+    const g = /** @type {HTMLElement} */ (e.target).closest('.grip');
+    if (drag && e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); endDrag(false); }
+    else if (g instanceof HTMLElement && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) { e.preventDefault(); e.stopPropagation(); nudgeStar(g, e.key === 'ArrowUp' ? -1 : 1); }
   });
   $('#more-results').addEventListener('click', () => { S.shown += PAGE * 2; renderLibrary(); });
   $('#close-library').addEventListener('click', () => { if (S.cur) location.hash = `#/c/${S.cur.id}`; else document.body.classList.remove('lib-open'); });
@@ -1648,7 +1818,8 @@ async function start() {
   S.states = new Map(states.map((s) => [s.id, s]));
   S.meta = meta ?? {};
   S.syncCursor = sync?.cursor ?? 0;
-  S.pins = new Set(pins ?? []);
+  // One-time migration: device-local pins become synced stars.
+  if (pins?.length) { for (const id of pins) setField(id, 'star', true); await db.del('meta', 'pins'); }
   S.cached = new Map(cached);
   renderRecent();
   renderStatus();

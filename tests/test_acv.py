@@ -126,6 +126,8 @@ class Sync(unittest.TestCase):
     def test_validation(self):
         ok = {'device': 'dev-a', 'changes': [{'c': 'conv-0001', 'f': 'read', 'v': {'u': 3}, 't': 1}]}
         self.assertEqual(acv.validate_changes(ok)[0], 'dev-a')
+        star = {'device': 'dev-a', 'changes': [{'c': 'conv-0001', 'f': 'star', 'v': True, 't': 1}]}
+        self.assertEqual(len(acv.validate_changes(star)[1]), 1)  # stars sync across devices
         for bad in [{'device': 'x', 'changes': []}, {'device': 'dev-a', 'changes': [{'c': '../x', 'f': 'pos', 'v': 1, 't': 1}]},
                     {'device': 'dev-a', 'changes': [{'c': 'conv-0001', 'f': 'evil', 'v': 1, 't': 1}]}]:
             with self.assertRaises(ValueError):

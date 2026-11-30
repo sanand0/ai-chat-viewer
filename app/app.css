@@ -104,6 +104,30 @@ body.lib-open #library { display: flex; }
 .feed-link .count { margin-left: auto; color: var(--new); font-weight: 700; }
 #results { list-style: none; margin: 0; padding: 0 0.5rem; }
 #results li { content-visibility: auto; contain-intrinsic-size: auto 64px; }
+#results li, #recent-list li { display: flex; align-items: center; }
+#results li > .row, #recent-list li > .row { flex: 1; min-width: 0; }
+.star {
+  flex: none; display: grid; place-items: center; width: 40px; height: 44px; padding: 0; border: 0; border-radius: 999px;
+  background: transparent; color: var(--muted); opacity: 0.35; cursor: pointer;
+}
+.star:hover { opacity: 1; background: var(--surface); }
+.star.on { color: var(--accent); opacity: 1; }
+.star.on { --star-fill: currentColor; }
+/* Starred: drag to reorder */
+#results.manual li { content-visibility: visible; }
+.grip {
+  flex: none; display: grid; place-items: center; width: 32px; height: 48px; margin-right: -0.25rem; padding: 0; border: 0;
+  border-radius: 8px; background: transparent; color: var(--muted); cursor: grab; touch-action: none; user-select: none;
+}
+.grip:hover { color: var(--ink); background: var(--surface); }
+#results.dragging, #results.dragging * { cursor: grabbing; user-select: none; }
+#results.dragging li { transition: transform 0.16s cubic-bezier(0.2, 0, 0, 1); }
+#results.dragging li.lifted { transition: none; position: relative; z-index: 3; background: var(--surface); border-radius: 10px; box-shadow: 0 10px 28px rgb(0 0 0 / 0.28), 0 0 0 1px var(--accent); }
+#results.dragging li.lifted.settling { transition: transform 0.16s cubic-bezier(0.2, 0, 0, 1); box-shadow: 0 0 0 1px var(--accent); }
+#results.dragging li.lifted .row { pointer-events: none; }
+#results .drop-slot { position: absolute; box-sizing: border-box; border: 1.5px dashed var(--accent); border-radius: 10px; background: color-mix(in srgb, var(--accent) 7%, transparent); pointer-events: none; transition: top 0.16s cubic-bezier(0.2, 0, 0, 1); }
+@media (prefers-reduced-motion: reduce) { #results.dragging li { transition: none !important; } }
+.row .flag .i { width: 0.8rem; height: 0.8rem; vertical-align: -0.1em; }
 #results .note { padding: 0.4rem 0.75rem; font: 0.72rem var(--mono); color: var(--muted); content-visibility: visible; }
 .row {
   display: grid; grid-template-columns: 28px 1fr auto; gap: 0.15rem 0.6rem; align-items: center;

@@ -1,5 +1,23 @@
 # Prompts
 
+## Allow stars, 30 Nov 2026
+
+<!--
+cd ~/code/ai-chat-viewer
+claude --model opus --effort medium
+-->
+
+Allow "Star"ing a message in the Chats list - ideally as an icon I can click to toggle. Add a filter for "Starred" before "Unread".
+"Star" should serve the same purpose as "Pin" - i.e. making sure the chat is available offline on the device. So replace "Pin" with "Star" in the UI and code.
+"Star"red messages should be shared across devices.
+
+---
+
+Don't show a popup after star-ring.
+Allow re-ordering conversations in the "Starred" view by dragging. Make sure it's smooth when dragging even across long distances and intuitive, i.e. it's clear where it'll end up if I drop it now.
+
+<!-- claude --resume a1051cda-2013-4ed7-a4d7-9d51edf2ef84 -->
+
 ## Initial draft, 30 Nov 2026
 
 <!--

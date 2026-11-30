@@ -36,7 +36,7 @@ BASE = Path(__file__).resolve().parent
 APP = BASE / 'app'
 INDEX_VERSION = 1
 PARSER_VERSION = 2  # bump when entry_for() output changes: invalidates index caches
-FIELDS = {'pos', 'read', 'expand', 'details', 'bookmarks', 'highlights', 'opened', 'mode'}
+FIELDS = {'pos', 'read', 'expand', 'details', 'bookmarks', 'highlights', 'opened', 'mode', 'star'}
 ID_RE = re.compile(r'^[A-Za-z0-9-]{8,64}$')
 UUID_RE = re.compile(r'[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}', re.I)
 # Role headings. Keep in sync with app/parse.js (tests/test_parity.js checks both agree on real files).

@@ -1,11 +1,11 @@
 // @ts-check
 // Minimal IndexedDB wrapper. Stores:
 //   index  - file index entries (kept indefinitely)
-//   convs  - parsed conversations: HTML + stats (evicted 7 days after last access unless pinned)
+//   convs  - parsed conversations: HTML + stats (evicted 7 days after last access unless starred)
 //   raw    - per-conversation Markdown + tool/thinking bodies, loaded only to copy or open a <details>.
 //            Split out because it is ~half the bytes and reading it slowed switching by ~2x.
 //   state  - per-conversation reading state {id, f: {field: {v, t}}, dirty: string[]} (kept indefinitely)
-//   meta   - misc keyed values (sync cursor, device id, pins, index cursor)
+//   meta   - misc keyed values (sync cursor, device id, index cursor)
 const NAME = 'ai-chat-viewer';
 const STORES = ['index', 'convs', 'state', 'meta', 'raw'];
 

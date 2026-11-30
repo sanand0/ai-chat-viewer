@@ -1,0 +1,9 @@
+[Unit]
+Description=AI Chat Viewer: refresh conversation index + mirror served by Tailscale Serve
+OnFailure=timer-failure-notify@%n.service
+
+[Service]
+Type=oneshot
+ExecStart=%h/.local/bin/uv run --script %h/code/ai-chat-viewer/acv.py index --settle
+Nice=10
+TimeoutStartSec=5min

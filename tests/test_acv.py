@@ -1,0 +1,262 @@
+"""Tests for acv.py: parsing, indexing, sync merge rules and the HTTP service (auth, origin, failover)."""
+import functools
+import http.client
+import http.server
+import json
+import sys
+import tempfile
+import threading
+import time
+import unittest
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+import acv  # noqa: E402
+
+CHATGPT = """---
+title: "Write Codex Prompt"
+date: 2026-11-30T14:43:10.763Z
+source: "https://chatgpt.com/c/6b0d55bc-5480-83ec-9d0e-12bafd863631"
+---
+
+# User
+
+_2026-11-30T10:53:45.841Z_
+
+Hello
+
+# ChatGPT
+
+```md
+# User
+not a heading
+```
+
+<details>
+<summary>Thinking</summary>
+
+# User
+also not a heading
+
+</details>
+
+Answer
+"""
+
+CLAUDE = """# User
+
+- Link: https://claude.ai/chat/897a2492-c2ad-4fb3-90bb-cebd8906f8f2
+- Updated: 2026-11-26T16:22:53.896000Z
+
+## Summary
+
+Preamble
+
+## human
+
+Hi
+
+## assistant
+
+# User
+Level-1 heading inside a level-2 export is content.
+"""
+
+
+class Parsing(unittest.TestCase):
+    def test_roles_skip_fences_details_and_other_levels(self):
+        self.assertEqual([r for _, r in acv.role_lines(CHATGPT)], ['User', 'ChatGPT'])
+        # Line 0 is the title even if it looks like a role; '# User' at level 1 is content here.
+        self.assertEqual([r for _, r in acv.role_lines(CLAUDE)], ['human', 'assistant'])
+
+    def test_headers(self):
+        self.assertEqual(acv.read_header(CHATGPT)['link'], 'https://chatgpt.com/c/6b0d55bc-5480-83ec-9d0e-12bafd863631')
+        self.assertEqual(acv.read_header(CHATGPT)['title'], 'Write Codex Prompt')
+        meta = acv.read_header(CLAUDE)
+        self.assertEqual(meta['title'], 'User')
+        self.assertTrue(meta['link'].endswith('cebd8906f8f2'))
+        self.assertIsNotNone(acv.parse_time('Aug 17, 2026, 9:39 AM'))
+
+
+def make_docs(root: Path) -> Path:
+    (root / 'chatgpt').mkdir(parents=True)
+    (root / 'claude').mkdir()
+    (root / 'chatgpt' / 'Write Codex Prompt.md').write_text(CHATGPT)
+    (root / 'claude' / 'x.md').write_text(CLAUDE)
+    (root / 'claude' / 'no link.md').write_text('# Note\n\nJust text\n')
+    (root / 'claude' / 'ignored.json').write_text('{}')
+    return root
+
+
+class Indexing(unittest.TestCase):
+    def test_mirror_ids_hardlinks_and_idempotence(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = Path(tmp)
+            cfg = acv.load_config(str(tmp / 'none.json'))
+            cfg.update(docs=make_docs(tmp / 'docs'), www=tmp / 'www', cache=tmp / 'cache', host='test')
+            stats = acv.build_mirror(cfg, acv.Indexer(cfg))
+            self.assertEqual(stats['entries'], 3)
+            data = json.loads((tmp / 'www' / 'index.json').read_text())
+            ids = {e['id']: e for e in data['entries']}
+            self.assertIn('6b0d55bc-5480-83ec-9d0e-12bafd863631', ids)  # host-independent: provider UUID
+            self.assertEqual(ids['6b0d55bc-5480-83ec-9d0e-12bafd863631']['n'], 2)
+            self.assertTrue(any(i.startswith('h-') for i in ids))  # no link: hash of source + filename
+            self.assertFalse(list((tmp / 'www' / 'c').glob('*.json')))  # only Markdown is exposed
+            again = acv.build_mirror(cfg, acv.Indexer(cfg))
+            self.assertEqual((again['linked'], again['index_changed']), (0, False))  # write only if changed
+            (tmp / 'docs' / 'claude' / 'no link.md').unlink()
+            self.assertEqual(acv.build_mirror(cfg, acv.Indexer(cfg))['removed'], 1)
+
+
+class Sync(unittest.TestCase):
+    def test_last_user_edit_wins(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            store = acv.Store(Path(tmp) / 's.sqlite')
+            store.put('dev-a', [{'c': 'conv-0001', 'f': 'pos', 'v': {'m': 5}, 't': 2000}])
+            store.put('dev-b', [{'c': 'conv-0001', 'f': 'pos', 'v': {'m': 1}, 't': 1000}])  # stale device syncs later
+            rows = store.since(0)['rows']
+            self.assertEqual(rows[0]['v'], {'m': 5})
+            future = int(time.time() * 1000) + 10 * 86400_000
+            store.put('dev-b', [{'c': 'conv-0001', 'f': 'pos', 'v': {'m': 9}, 't': future}])
+            self.assertLess(store.since(0)['rows'][0]['t'], future)  # fast clocks are capped
+            seq = store.since(0)['seq']
+            self.assertEqual(store.since(seq)['rows'], [])
+            self.assertEqual(len(store.since(seq + 100)['rows']), 1)  # cursor ahead of server: resend all
+
+    def test_validation(self):
+        ok = {'device': 'dev-a', 'changes': [{'c': 'conv-0001', 'f': 'read', 'v': {'u': 3}, 't': 1}]}
+        self.assertEqual(acv.validate_changes(ok)[0], 'dev-a')
+        for bad in [{'device': 'x', 'changes': []}, {'device': 'dev-a', 'changes': [{'c': '../x', 'f': 'pos', 'v': 1, 't': 1}]},
+                    {'device': 'dev-a', 'changes': [{'c': 'conv-0001', 'f': 'evil', 'v': 1, 't': 1}]}]:
+            with self.assertRaises(ValueError):
+                acv.validate_changes(bad)
+
+
+class Http(unittest.TestCase):
+    """Run the real handler on loopback with an upstream mirror served by http.server."""
+    ORIGIN = 'https://plutonium.example:8443'
+    HOST = 'plutonium.example:8443'
+    USER = 'me@example.com'
+
+    @classmethod
+    def setUpClass(cls):
+        cls.tmp = tempfile.TemporaryDirectory()
+        tmp = Path(cls.tmp.name)
+        # Upstream ("graphene") has a newer copy of the ChatGPT chat than local ("plutonium").
+        up_cfg = acv.load_config(str(tmp / 'none.json'))
+        up_cfg.update(docs=make_docs(tmp / 'up'), www=tmp / 'www', cache=tmp / 'upcache', host='graphene')
+        newer = tmp / 'up' / 'chatgpt' / 'Write Codex Prompt.md'
+        newer.write_text(CHATGPT + '\n# User\n\nMore\n')
+        local_docs = make_docs(tmp / 'local')
+        old = time.time() - 3600
+        import os
+        os.utime(local_docs / 'chatgpt' / 'Write Codex Prompt.md', (old, old))
+        acv.build_mirror(up_cfg, acv.Indexer(up_cfg))
+        handler = functools.partial(http.server.SimpleHTTPRequestHandler, directory=str(tmp / 'www'))
+        handler.log_message = lambda *a: None
+        cls.upstream = http.server.ThreadingHTTPServer(('127.0.0.1', 0), handler)
+        threading.Thread(target=cls.upstream.serve_forever, daemon=True).start()
+        cfg = acv.load_config(str(tmp / 'none.json'))
+        cfg.update(docs=local_docs, cache=tmp / 'cache', db=tmp / 'state.sqlite', host='plutonium', users=[cls.USER],
+                   origin=cls.ORIGIN, upstreams=[{'name': 'graphene', 'url': f'http://127.0.0.1:{cls.upstream.server_port}'}])
+        cls.svc = acv.Service(cfg)
+        cls.svc.refresh_local()
+        for u in cls.svc.upstreams:
+            u.refresh()
+        cls.svc.merge()
+        cls.server = http.server.ThreadingHTTPServer(('127.0.0.1', 0), acv.make_handler(cls.svc))
+        threading.Thread(target=cls.server.serve_forever, daemon=True).start()
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.server.shutdown()
+        cls.upstream.shutdown()
+        cls.svc.store.db.close()
+        cls.tmp.cleanup()
+
+    def req(self, method, path, body=None, headers=None, auth=True):
+        h = {'Host': self.HOST, **({'Tailscale-User-Login': self.USER} if auth else {}), **(headers or {})}
+        conn = http.client.HTTPConnection('127.0.0.1', self.server.server_port, timeout=10)
+        conn.request(method, path, body=body, headers=h)
+        r = conn.getresponse()
+        data = r.read()
+        conn.close()
+        return r.status, dict(r.getheaders()), data
+
+    def test_auth_and_host(self):
+        self.assertEqual(self.req('GET', '/api/health', auth=False)[0], 403)
+        self.assertEqual(self.req('GET', '/api/health', headers={'Tailscale-User-Login': 'other@example.com'})[0], 403)
+        self.assertEqual(self.req('GET', '/api/health', headers={'Host': 'evil.example'})[0], 403)  # DNS rebinding
+        self.assertEqual(self.req('GET', '/api/health')[0], 200)
+
+    def test_static_allowlist(self):
+        self.assertEqual(self.req('GET', '/app/')[0], 200)
+        status, headers, body = self.req('GET', '/sw.js')
+        self.assertEqual(status, 200)
+        self.assertNotIn(b'__VERSION__', body)
+        for path in ['/acv.py', '/app/../acv.py', '/deploy/config.plutonium.json', '/index.html']:
+            self.assertEqual(self.req('GET', path)[0], 404, path)
+
+    def test_index_merge_prefers_newest_and_delta(self):
+        status, headers, body = self.req('GET', '/api/index')
+        data = json.loads(body)
+        self.assertEqual(data['count'], 3)
+        e = next(x for x in data['entries'] if x['source'] == 'chatgpt')
+        self.assertEqual((e['host'], e['n']), ('graphene', 3))
+        self.assertEqual(self.req('GET', '/api/index', headers={'If-None-Match': headers['ETag']})[0], 304)
+        delta = json.loads(self.req('GET', f'/api/index?since={e["mtime"] - 1}')[2])
+        self.assertTrue(delta['delta'])
+        self.assertIn(e['id'], [x['id'] for x in delta['entries']])
+
+    def test_content_upstream_first_then_fallback(self):
+        cid = '6b0d55bc-5480-83ec-9d0e-12bafd863631'
+        status, headers, body = self.req('GET', f'/api/c/{cid}')
+        self.assertEqual((status, headers['X-Chat-Host']), (200, 'graphene'))
+        self.assertIn(b'More', body)
+        self.assertTrue(headers['Content-Type'].startswith('text/plain'))
+        self.assertEqual(self.req('GET', f'/api/c/{cid}', headers={'If-None-Match': headers['ETag']})[0], 304)
+        up = self.svc.upstreams[0]
+        saved, up.url = up.url, 'http://127.0.0.1:9'  # upstream offline
+        try:
+            status, headers, body = self.req('GET', f'/api/c/{cid}')
+            self.assertEqual((status, headers['X-Chat-Host'], headers['X-Chat-Stale']), (200, 'plutonium', '1'))
+            self.assertFalse(up.up)  # marked down: later requests skip it immediately
+            t = time.time()
+            self.req('GET', f'/api/c/{cid}')
+            self.assertLess(time.time() - t, 0.5)
+        finally:
+            up.url, up.down_until = saved, 0
+
+    def test_refresh_is_on_demand(self):
+        tmp = Path(self.tmp.name)
+        up_cfg = acv.load_config(str(tmp / 'none.json'))
+        up_cfg.update(docs=tmp / 'up', www=tmp / 'www', cache=tmp / 'upcache', host='graphene')
+        (tmp / 'up' / 'claude' / 'new chat.md').write_text('# New chat\n\nhello\n')
+        acv.build_mirror(up_cfg, acv.Indexer(up_cfg))
+        try:
+            self.svc.upstream_at = 0  # as if the last check is older than UPSTREAM_TTL
+            self.svc.upstreams[0].last_modified = None  # same-second rebuild would fool If-Modified-Since
+            self.assertEqual(json.loads(self.req('GET', '/api/index')[2])['count'], 4)
+        finally:
+            (tmp / 'up' / 'claude' / 'new chat.md').unlink()
+            acv.build_mirror(up_cfg, acv.Indexer(up_cfg))
+            self.svc.upstream_at = 0
+            self.svc.upstreams[0].last_modified = None
+            self.req('GET', '/api/health')
+
+    def test_write_api_guards(self):
+        body = json.dumps({'device': 'dev-test', 'changes': [{'c': 'conv-0001', 'f': 'pos', 'v': {'m': 1}, 't': 5}]})
+        json_h = {'Content-Type': 'application/json'}
+        self.assertEqual(self.req('POST', '/api/state', body, json_h)[0], 403)  # no Origin
+        self.assertEqual(self.req('POST', '/api/state', body, {**json_h, 'Origin': 'https://evil.example'})[0], 403)
+        self.assertEqual(self.req('POST', '/api/state', body, {**json_h, 'Origin': self.ORIGIN, 'Sec-Fetch-Site': 'cross-site'})[0], 403)
+        self.assertEqual(self.req('POST', '/api/state', body, {'Content-Type': 'text/plain', 'Origin': self.ORIGIN})[0], 415)
+        self.assertEqual(self.req('POST', '/api/state', body, {**json_h, 'Origin': self.ORIGIN}, auth=False)[0], 403)
+        status, _, data = self.req('POST', '/api/state', body, {**json_h, 'Origin': self.ORIGIN})
+        self.assertEqual((status, json.loads(data)['applied']), (200, 1))
+        rows = json.loads(self.req('GET', '/api/state?since=0')[2])['rows']
+        self.assertEqual(rows[0]['v'], {'m': 1})
+
+
+if __name__ == '__main__':
+    unittest.main()

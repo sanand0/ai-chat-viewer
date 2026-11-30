@@ -1,0 +1,11 @@
+[Unit]
+Description=AI Chat Viewer: re-index when ChatGPT/Claude Markdown changes (inotify, no polling)
+
+[Path]
+# Fires on create/write/rename/delete of files directly in these folders: backups and manual exports alike.
+PathChanged=%h/Documents/chatgpt
+PathChanged=%h/Documents/claude
+Unit=ai-chat-viewer-index.service
+
+[Install]
+WantedBy=paths.target

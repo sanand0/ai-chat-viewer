@@ -1,0 +1,11 @@
+{
+  "host": "plutonium",
+  "docs": "~/Documents",
+  "sources": ["chatgpt", "claude"],
+  "cache": "~/.cache/ai-chat-viewer",
+  "db": "~/.local/share/ai-chat-viewer/state.sqlite",
+  "port": 8768,
+  "origin": "https://plutonium.tail87dc61.ts.net:8443",
+  "users": ["root.node@gmail.com"],
+  "upstreams": [{"name": "graphene", "url": "https://graphene.tail87dc61.ts.net:8443"}]
+}

@@ -1,0 +1,13 @@
+/* Listen view: a plain article for Edge Read Aloud. No controls inside the article. */
+@import url(app.css) layer(base);
+body { font-family: var(--serif); max-width: var(--measure); margin: 0 auto; padding: 1.5rem 1.25rem 4rem; }
+article h1 { font-size: 1.5em; line-height: 1.2; margin: 0 0 0.3em; text-wrap: balance; }
+article h2 { font-size: 1.15em; margin: 2em 0 0.5em; }
+article .meta { font: 0.75rem var(--mono); color: var(--muted); }
+article blockquote { margin: 0.5em 0 1em; padding-left: 1em; border-left: 3px solid var(--rule); color: var(--muted); }
+article hr { border: 0; border-top: 1px solid var(--rule); margin: 2.5em 0; }
+article pre, article code { font-family: var(--mono); font-size: 0.85em; }
+article table { border-collapse: collapse; }
+article th, article td { border-bottom: 1px solid var(--rule); padding: 0.3em 0.5em; text-align: left; }
+article .omitted { font-style: italic; color: var(--muted); }
+footer { margin-top: 3rem; font: 0.8rem var(--mono); }

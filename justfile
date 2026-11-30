@@ -1,0 +1,49 @@
+# AI Chat Viewer. `just deploy` tests, then deploys to Graphene and Plutonium.
+
+canonical := "https://plutonium.tail87dc61.ts.net:8443"
+scratch := env("TMPDIR", "/tmp") / "ai-chat-viewer-dev"
+
+# Unit tests (Python + JS) and Python/JS parser parity on the real corpus
+test:
+    for f in app/*.js; do node --check "$f" || exit 1; done
+    uv run --python 3.13 -m unittest discover -s tests -v 2>&1 | tail -5
+    node --test tests/*.test.js
+    node tests/parity.mjs ~/.local/share/ai-chat-viewer/www/index.json ~/Documents
+
+# Local loopback server for development (http://127.0.0.1:8799/app/), Graphene mirror as upstream
+dev:
+    mkdir -p {{scratch}}
+    printf '{"host":"graphene-dev","dev":true,"port":8799,"cache":"%s/cache","db":"%s/state.sqlite","upstreams":[{"name":"graphene","url":"https://graphene.tail87dc61.ts.net:8443"}]}' "{{scratch}}" "{{scratch}}" > {{scratch}}/config.json
+    uv run acv.py serve --config {{scratch}}/config.json
+
+# Graphene: config, inotify-triggered indexer (+ hourly backstop), Tailscale Serve of the ID-named mirror on :8443
+graphene:
+    mkdir -p ~/.config/ai-chat-viewer ~/.config/systemd/user
+    cp deploy/config.graphene.json ~/.config/ai-chat-viewer/config.json
+    ln -sf "$PWD/deploy/ai-chat-viewer-index.service" "$PWD/deploy/ai-chat-viewer-index.timer" "$PWD/deploy/ai-chat-viewer-index.path" ~/.config/systemd/user/
+    systemctl --user daemon-reload
+    systemctl --user start ai-chat-viewer-index.service
+    systemctl --user enable --now ai-chat-viewer-index.path ai-chat-viewer-index.timer
+    systemctl --user restart ai-chat-viewer-index.timer
+    # Serving a folder needs root once; the route then persists across reboots.
+    tailscale serve status | grep -q "ai-chat-viewer/www" || sudo tailscale serve --bg --https=8443 "$HOME/.local/share/ai-chat-viewer/www"
+    tailscale serve status
+
+# Plutonium: upload tracked files, then install/restart via deploy/plutonium.ps1
+plutonium:
+    ssh plutonium "powershell -NoProfile -Command \"Remove-Item -Recurse -Force C:\code\ai-chat-viewer.new -ErrorAction SilentlyContinue; New-Item -ItemType Directory C:\code\ai-chat-viewer.new | Out-Null\""
+    git ls-files -co --exclude-standard -z | tar --null -czf - -T - | ssh plutonium "C:\Windows\System32\tar.exe -xzf - -C C:\code\ai-chat-viewer.new"
+    ssh plutonium "powershell -NoProfile -ExecutionPolicy Bypass -File C:\code\ai-chat-viewer.new\deploy\plutonium.ps1"
+
+# Smoke test the canonical URL from this machine (must be on the tailnet)
+smoke:
+    curl -sf {{canonical}}/api/health | jaq -c '.hosts[] | {name, ok, count}'
+    curl -sf -o /dev/null -w 'app %{http_code} %{size_download}B %{time_total}s\n' {{canonical}}/app/
+    curl -sf -o /dev/null -w 'index %{http_code} %{size_download}B (gzip) %{time_total}s\n' -H 'Accept-Encoding: gzip' {{canonical}}/api/index
+
+# Test, deploy everywhere, smoke test
+deploy: test graphene plutonium smoke
+
+# Browser end-to-end tests against a running server (default: canonical URL) via CDP on :9222
+e2e url=canonical:
+    ACV_MIRROR="$HOME/.local/share/ai-chat-viewer/www" node tests/e2e.mjs {{url}}

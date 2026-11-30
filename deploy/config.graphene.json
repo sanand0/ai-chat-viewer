@@ -1,0 +1,7 @@
+{
+  "host": "graphene",
+  "docs": "~/Documents",
+  "sources": ["chatgpt", "claude"],
+  "www": "~/.local/share/ai-chat-viewer/www",
+  "cache": "~/.cache/ai-chat-viewer"
+}

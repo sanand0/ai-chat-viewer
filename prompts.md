@@ -1,0 +1,105 @@
+# Prompts
+
+## Initial draft, 30 Nov 2026
+
+<!--
+cd ~/code/ai-chat-viewer
+claude --model opus --effort high
+-->
+<!-- Source: https://chatgpt.com/c/6b0d55bc-5480-83ec-9d0e-12bafd863631 -->
+
+I'd like to create a AI agent chat viewer as a mobile-friendly responsive PWA to view conversations I've had with ChatGPT, Claude, and in the future, perhaps Gemini, Codex, Claude Code, etc.
+
+Why not the ChatGPT / Claude app?
+
+A. I often read several agent conversations in parallel and when I switch between them on the app, I lose the position, which makes scrolling hard.
+B. The app doesn't let me use Edge's excellent Read Aloud capability and its own read aloud truncates long conversations and doesn't allow me to jump.
+
+Why not just Edge on mobile?
+
+A. Offline capability. I'd like to cache conversations in the browser for a week since most recent use.
+A. Switching tabs is hard on mobile. I'd rather have single PWA that stores the position I'm reading and let me switch between tabs.
+
+How would it work?
+
+Plutonium and Graphene have my ChatGPT and Claude chats saved as Markdown in ~/Documents/{chatgpt,claude}. Use Graphene as the primary source and Plutonium as the fallback. I would like a well-designed Markdown viewer that lets me browse these chats, sort by name, last updated date, filter by filename, etc. (No searching in file contents required for now.)
+
+Create a separate repo at ~/code/ai-chat-viewer/ and deploy it on both machines. Use one canonical PWA URL (https://plutonium.tail87dc61.ts.net:8443/) via Tailscale Serve. Keep it on a separate browser origin from Tailrun for security (Tailrun can execute arbitrary commands). On Graphene, use Tailscale Serve to expose static files directly, without another long-running server. On Plutonium, use a minimal loopback-only Python HTTP service behind Tailscale Serve to serve the app, route content requests and sync reading state.
+
+On both machines, expose only the required Markdown files from ~/Documents/{chatgpt,claude} via read-only static routes (serve as inert data, not executable HTML). Generate a JSON index with stable conversation IDs (independent of host), filenames, source, URLs, last modified timestamps and sizes. Refresh it periodically (say, every minute), writing atomically and only if changed. Prefer Graphene when available. Fall back to Plutonium quickly if Graphene is offline or a file is missing. Don't replace a newer cached conversation with an older replica; indicate source and freshness. Keep the browser on the canonical URL regardless of source. Restrict access to my authorized tailnet identity/devices, allowlist upstream routes, and don't commit conversation data to Git.
+
+Fetch the index and conversations via same-origin HTTP requests over HTTPS. Keep Markdown parsing, rendering, filtering and search client-side. Use a service worker for offline app access and IndexedDB for data and local reading state. The only write API should sync reading state. No browser file access APIs or mobile filesystem synchronization.
+
+It should be efficient AND work offline. So, pre-loading filenames, caching the index and updating only what's changed since, caching loaded chats, showing the cached version and checking for updates in the background, etc. should be factored in.
+
+It should store my reading position for each chat that's in the cache. If I switch back to that chat, I should be able to continue from where I left off.
+
+It should be very easy for me to switch to another chat by just clicking somewhere, searching as I type (use fuzzy matching like VS Code, so "coD WRi mt" should match "Write Codex Prompt.md" - but with the best matches first, earlier matches preferred), sorting as required, picking from my most recently viewed chats, etc.
+
+By default, all user and agent messages should have a maximum height of say 4-5 lines, and a visual AND verbal indication of how large they are, and allow me to click to expand. I should always be able to click somewhere to quickly collapse that section, jump to its top or bottom, select just that message - to copy, or read aloud just that section.
+
+Thinking sections (`<details>`) should be collapsed by default and allow me to toggle them.
+
+It should be very fast and efficient on mobile - I should be able to smoothly scroll across conversations with hundreds of messages in a second.
+
+Additional requirements, roughly in priority order:
+
+- Track unread messages and show what's changed since I last opened a conversation. Let me filter to unread / updated conversations and mark them as read/unread.
+- Store reading positions by message and paragraph, not pixel offsets. Preserve these even when the file changes, I resize the window, change font sizes, or the content cache expires. Also remember expanded/collapsed sections.
+- Never jump automatically when new messages arrive. Just show a clickable "4 new messages" indicator.
+- Support 3 reading modes: Scan (all messages collapsed), Read (agent responses expanded, user prompts collapsed), and Prompts (just my questions).
+- Let me navigate via a list of my prompts, jump to previous/next prompts, and return to where I was before jumping. Perhaps show the current prompt (partially, if long) in a compact sticky header.
+- Show the 3-4 most recently viewed conversations as easily accessible tabs. Support VS Code-style Ctrl+P / Ctrl+Tab equivalents on desktop. Fuzzy search should match words in any order, tolerate minor typos, and prefer word beginnings and consecutive matches.
+- Show estimated reading/listening time per message and conversation, excluding thinking, code and tool logs. Visually indicate how much content is hidden.
+- Have a clean "Listen" view that renders the current response, all unread responses, or the entire conversation as a plain HTML article for Edge Read Aloud, without distracting UI elements.
+- Test Edge Read Aloud on my mobile, especially in installed PWA mode, offline, with selected text, and with very long conversations. This is a critical requirement. Don't build a custom TTS engine unless required.
+- Prefer `content-visibility: auto` over virtual scrolling initially, since the latter may interfere with Read Aloud, text selection and browser Find. Parse Markdown off the main thread if required. Benchmark on large conversations.
+- Cache the entire file index indefinitely, conversation contents for 7 days since last access, and reading state indefinitely. Let me pin conversations for permanent offline access. Prefetch recently viewed/updated conversations.
+- Never block me if Plutonium is unavailable and cached content is available. Show cached content immediately, check for changes when possible, and indicate freshness unobtrusively.
+- Let me open the original conversation in ChatGPT / Claude directly to continue chatting.
+- Let me bookmark individual messages, copy prompt + response pairs (as text or Markdown), and deep-link to specific messages.
+- Support a Results Only mode that hides intermediate agent messages, tool calls and thinking. This will be particularly useful for Codex / Claude Code.
+- Let me adjust font size, line spacing, reading width and theme. Optimize for reading (think Kindle rather than chat bubbles), with large, thumb-friendly controls.
+- Sync reading positions, read/unread status, bookmarks and expanded/collapsed state across devices via a small SQLite store on Plutonium. Save changes locally first, sync in the background (debounced), and retry after reconnecting. Merge per conversation/field using last actual user edit, not last sync time, so stale devices don't overwrite newer state. Use host-independent IDs and protect the write API against unauthorized and cross-origin requests.
+- Have a unified unread feed across agents that I can read or listen to continuously. E.g. listen to everything the agents have completed since yesterday on my morning walk.
+- Let me highlight interesting passages and export these with their source references as Markdown.
+- Define a minimal common conversation format with stable IDs and source-specific parsers to make adding new agents easy.
+- Keep everything private and local-first. Bundle dependencies, sanitize rendered Markdown/HTML, and avoid loading external resources automatically.
+
+Optimize for < 100 ms cached conversation switching, < 50 ms fuzzy search across 10,000 filenames, and smooth scrolling across 500+ messages. Test with my actual conversations.
+
+Don't add AI summaries, embeddings, full-text search across conversations, chat APIs, or other complexity for now.
+
+You are running on graphene. Develop at ~/code/ai-chat-viewer/. Use my existing browser/CDP and development tools to test. Deploy to Plutonium via `ssh plutonium`.
+
+Keep the code cross-platform (Linux/Windows). Automate repeat deployments with a single command. Reuse my existing Tailscale and startup mechanisms.
+
+Test against the actual deployed HTTPS URL early, particularly service workers, offline caching, reading-state sync and Graphene-to-Plutonium failover. Simulate Graphene being unavailable without disconnecting my machine.
+
+Keep machine-specific configuration outside the application code.
+
+Feel free to check `~/Documents/chatgpt/Design AI Chat Viewer.md` for additional context.
+
+---
+
+The serif font used in the list of chats doesn't look good.
+
+---
+
+Can we eliminate an every-minute re-index, e.g. by updating `~/code/scripts/chatcli backup` - which, apart from a manual export of the backup, is the only script that updates ~/Documents/chatgpt/ - and similarly with `claudecli`?
+
+How can we set it up so that it runs at https://plutonium.tail87dc61.ts.net/chat/ - in the most elegant, minimal, resource-efficient way possible?
+
+When filtering the list of chats, respect the sort-by filter. For example, if I type "tds" and it's sorted by updated, sort by the most recently updated conversations matcing "tds". Include "Relevance" as a sorting option, but "Updated" is the default. Think about how I'm likely to use this (e.g. words or word fragments in the title I remember, so I wouldn't want my search words split) and implement.
+
+---
+
+Clean up any redundant files / code. Commit (including prompts.md).
+
+---
+
+A few tweaks.
+
+- When r
+
+<!-- claude --resume 620c08b0-da47-481e-8951-29ea970ef233 -->

@@ -1,0 +1,9 @@
+[Unit]
+Description=AI Chat Viewer: hourly backstop re-index (changes normally arrive via ai-chat-viewer-index.path)
+
+[Timer]
+OnBootSec=1min
+OnUnitInactiveSec=1h
+
+[Install]
+WantedBy=timers.target

@@ -1,0 +1,148 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="color-scheme" content="light dark">
+  <meta name="theme-color" content="#f4efe4" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#16181b" media="(prefers-color-scheme: dark)">
+  <title>AI Chat Viewer</title>
+  <meta name="description" content="Private reader for ChatGPT and Claude conversations: offline, resumable, listenable.">
+  <meta name="robots" content="noindex, nofollow">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" type="image/svg+xml" href="icon.svg">
+  <link rel="apple-touch-icon" href="icon-192.png">
+  <link rel="preload" href="fonts/ibm-plex-sans-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="fonts/literata-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="app.css">
+  <script src="boot.js"></script>
+  <script type="module" src="app.js"></script>
+</head>
+<body>
+  <aside id="library" aria-label="Conversations">
+    <header class="lib-head">
+      <div class="brand"><svg class="i"><use href="icons.svg#book-open"/></svg> Chats</div>
+      <button class="icon-btn" id="open-saved" title="Saved: bookmarks &amp; highlights"><svg class="i"><use href="icons.svg#highlighter"/></svg></button>
+      <button class="icon-btn" id="open-settings" title="Reading settings"><svg class="i"><use href="icons.svg#settings"/></svg></button>
+      <button class="icon-btn lib-close" id="close-library" title="Back to reading (Esc)"><svg class="i"><use href="icons.svg#x"/></svg></button>
+    </header>
+    <search class="lib-search">
+      <svg class="i"><use href="icons.svg#search"/></svg>
+      <input id="q" type="search" placeholder="Search chats" autocomplete="off" autocapitalize="off" spellcheck="false"
+        enterkeyhint="go" aria-label="Search titles: words or fragments, any order; quote a phrase to keep it together" aria-controls="results">
+      <select id="sort" aria-label="Sort by">
+        <option value="updated">Updated</option>
+        <option value="relevance">Relevance</option>
+        <option value="opened">Opened</option>
+        <option value="name">Name</option>
+        <option value="size">Size</option>
+        <option value="n">Messages</option>
+      </select>
+    </search>
+    <div class="chips" id="filters" role="group" aria-label="Filter">
+      <button data-f="all" aria-pressed="true">All</button>
+      <button data-f="unread" aria-pressed="false">Unread <span class="count"></span></button>
+      <button data-f="updated" aria-pressed="false" title="Changed since I last opened it">Updated</button>
+      <button data-f="pinned" aria-pressed="false">Pinned</button>
+      <button data-f="saved" aria-pressed="false" title="Has bookmarks or highlights">Saved</button>
+      <button data-f="offline" aria-pressed="false" title="Cached on this device">Offline</button>
+      <button data-f="chatgpt" aria-pressed="false">ChatGPT</button>
+      <button data-f="claude" aria-pressed="false">Claude</button>
+    </div>
+    <a class="feed-link" href="#/feed" id="feed-link"><svg class="i"><use href="icons.svg#rss"/></svg> <span>Unread feed</span> <span class="count"></span></a>
+    <ol id="results" aria-live="polite"></ol>
+    <button id="more-results" class="text-btn" hidden>Show more</button>
+    <footer class="lib-status" id="lib-status"></footer>
+  </aside>
+
+  <main id="reader">
+    <header id="bar">
+      <button class="icon-btn" id="show-library" title="Chats (Ctrl+P)"><svg class="i"><use href="icons.svg#list"/></svg></button>
+      <button id="bar-title" title="Prompts in this chat">
+        <span id="conv-title">AI Chat Viewer</span>
+        <span id="cur-prompt"></span>
+      </button>
+      <div class="seg" id="modes" role="radiogroup" aria-label="Reading mode">
+        <button data-mode="scan" role="radio" aria-checked="false" title="Scan: everything collapsed (s)">Scan</button>
+        <button data-mode="read" role="radio" aria-checked="true" title="Read: responses expanded (r)">Read</button>
+        <button data-mode="prompts" role="radio" aria-checked="false" title="Prompts: just my questions (p)">Prompts</button>
+      </div>
+      <button class="icon-btn" id="conv-menu-btn" title="Chat options"><svg class="i"><use href="icons.svg#ellipsis-vertical"/></svg></button>
+    </header>
+    <p id="freshness" aria-live="polite"></p>
+    <div id="views"></div>
+    <div id="empty" class="empty">
+      <p>Pick a chat from the list, or press <kbd>Ctrl</kbd>+<kbd>P</kbd>.</p>
+    </div>
+    <button id="pill" hidden></button>
+    <div id="sel-bar" hidden>
+      <button id="sel-highlight"><svg class="i"><use href="icons.svg#highlighter"/></svg> Highlight</button>
+      <button id="sel-copy"><svg class="i"><use href="icons.svg#copy"/></svg> Copy</button>
+      <button id="sel-link"><svg class="i"><use href="icons.svg#link"/></svg> Link</button>
+    </div>
+    <nav id="dock" aria-label="Navigation">
+      <div id="tabs" role="tablist" aria-label="Recent chats"></div>
+      <div class="nav-row">
+        <button class="icon-btn" id="prev-prompt" title="Previous prompt (k)"><svg class="i"><use href="icons.svg#chevron-up"/></svg></button>
+        <button class="icon-btn" id="go-back" title="Back to where I was (Alt+←)" disabled><svg class="i"><use href="icons.svg#undo-2"/></svg></button>
+        <button id="position" title="Prompt list"></button>
+        <button class="icon-btn" id="next-prompt" title="Next prompt (j)"><svg class="i"><use href="icons.svg#chevron-down"/></svg></button>
+        <button class="icon-btn" id="listen-btn" title="Listen (l)"><svg class="i"><use href="icons.svg#headphones"/></svg></button>
+      </div>
+    </nav>
+  </main>
+
+  <dialog id="prompts-dialog" closedby="any" aria-labelledby="prompts-title">
+    <header><h2 id="prompts-title">Prompts</h2><button class="icon-btn" value="close" formmethod="dialog" data-close><svg class="i"><use href="icons.svg#x"/></svg></button></header>
+    <ol id="prompt-list"></ol>
+  </dialog>
+
+  <dialog id="sheet" closedby="any" aria-label="Actions">
+    <h2 id="sheet-title"></h2>
+    <div id="sheet-actions"></div>
+  </dialog>
+
+  <dialog id="settings-dialog" closedby="any" aria-labelledby="settings-title">
+    <header><h2 id="settings-title">Reading</h2><button class="icon-btn" data-close><svg class="i"><use href="icons.svg#x"/></svg></button></header>
+    <form id="settings" class="settings">
+      <fieldset class="themes"><legend>Theme</legend>
+        <label><input type="radio" name="theme" value="auto"> Auto</label>
+        <label><input type="radio" name="theme" value="paper"> Paper</label>
+        <label><input type="radio" name="theme" value="sepia"> Sepia</label>
+        <label><input type="radio" name="theme" value="dark"> Dark</label>
+        <label><input type="radio" name="theme" value="black"> Black</label>
+      </fieldset>
+      <label>Font size <output name="fontOut"></output><input type="range" name="font" min="14" max="28" step="1"></label>
+      <label>Line spacing <output name="leadingOut"></output><input type="range" name="leading" min="1.3" max="2.1" step="0.05"></label>
+      <label>Reading width <output name="measureOut"></output><input type="range" name="measure" min="40" max="100" step="2"></label>
+      <label>Collapsed height <output name="clampOut"></output><input type="range" name="clamp" min="2" max="12" step="1"></label>
+      <label>Default mode
+        <select name="mode"><option value="read">Read</option><option value="scan">Scan</option><option value="prompts">Prompts</option></select></label>
+      <label class="check"><input type="checkbox" name="listenPrompts"> Include my prompts in Listen</label>
+      <p class="hint">Saved on this device. Reading positions, read status, bookmarks and highlights sync across devices.</p>
+    </form>
+  </dialog>
+
+  <dialog id="help-dialog" closedby="any" aria-labelledby="help-title">
+    <header><h2 id="help-title">Keyboard</h2><button class="icon-btn" data-close><svg class="i"><use href="icons.svg#x"/></svg></button></header>
+    <dl class="keys">
+      <dt><kbd>Ctrl</kbd>+<kbd>P</kbd> / <kbd>/</kbd></dt><dd>Find a chat</dd>
+      <dt><kbd>Ctrl</kbd>+<kbd>Tab</kbd> / <kbd>Alt</kbd>+<kbd>]</kbd></dt><dd>Switch to recent chat (hold <kbd>Ctrl</kbd> to cycle)</dd>
+      <dt><kbd>Alt</kbd>+<kbd>1</kbd>…<kbd>4</kbd></dt><dd>Open tab 1–4</dd>
+      <dt><kbd>j</kbd> / <kbd>k</kbd></dt><dd>Next / previous prompt</dd>
+      <dt><kbd>n</kbd> / <kbd>N</kbd></dt><dd>Next / previous message</dd>
+      <dt><kbd>Alt</kbd>+<kbd>←</kbd> / <kbd>b</kbd></dt><dd>Back to where I was</dd>
+      <dt><kbd>o</kbd></dt><dd>Expand / collapse current message</dd>
+      <dt><kbd>s</kbd> <kbd>r</kbd> <kbd>p</kbd></dt><dd>Scan / Read / Prompts mode</dd>
+      <dt><kbd>x</kbd></dt><dd>Results only</dd>
+      <dt><kbd>g</kbd></dt><dd>Prompt list</dd>
+      <dt><kbd>l</kbd></dt><dd>Listen view</dd>
+      <dt><kbd>u</kbd></dt><dd>Mark chat unread</dd>
+      <dt><kbd>?</kbd></dt><dd>This help</dd>
+    </dl>
+  </dialog>
+
+  <div id="switcher" hidden role="listbox" aria-label="Recent chats"></div>
+  <div id="toast" role="status" aria-live="polite" hidden></div>
+</body>
+</html>

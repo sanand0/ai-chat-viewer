@@ -1,6 +1,8 @@
 // End-to-end checks in a real browser over raw CDP (localhost:9222). No dependencies.
 // Usage: node tests/e2e.mjs [base URL]   e.g. https://plutonium.tail87dc61.ts.net:8443 or http://127.0.0.1:8799
 // Each "device" is an isolated browser context (separate IndexedDB / service worker / storage).
+import { parseConversation } from '../app/parse.js';
+
 const BASE = (process.argv[2] ?? 'http://127.0.0.1:8799').replace(/\/$/, '');
 const ONLY = process.env.ONLY?.split(',');
 const { webSocketDebuggerUrl } = await (await fetch('http://localhost:9222/json/version')).json();
@@ -218,6 +220,91 @@ try {
     check('offline: app + cached chat open', off.cur === ids.heavy && off.msgs > 0, JSON.stringify(off));
     await A.send('Network.emulateNetworkConditions', { offline: false, latency: 0, downloadThroughput: -1, uploadThroughput: -1 });
     await A.reload();
+  }
+
+  if (run('listen')) {
+    const id = '00000000-0000-4000-8000-000000058219';
+    const md = [
+      '# Listen fixture', '## User', 'Hello.', 'Please do not skip the `--short` flag.', 'Please do not skip the `--short` flag.',
+      'Keep the original configuration. '.repeat(180), 'Thanks in advance.',
+      '## Assistant', 'Already read interim reply.',
+      '## Assistant', 'Interim before a tool.',
+      '<details>\n<summary>Called tool: fixture</summary>\n\nPRIVATE TOOL BODY\n\n</details>',
+      '<details>\n<summary>Thinking</summary>\n\nPRIVATE THINKING\n\n</details>',
+      '<card gap={2}><row align="start"><MysteryWidget title="Finding">The limit is 15–20%.</MysteryWidget></row></card>',
+      '| Metric | Value |\n|---|---|\n| Actual entries | 3,580 |\n| Budget | 706 |',
+      '`git status --short | rg "app/" >> ~/log.txt`',
+      '```markdown\nDear team,\n\nPlease reply only if you disagree.\n\nThanks,\nSam\n```',
+      '```json\n{"cost":1.00,"items":[false,"<img src=x onerror=globalThis.listenXss=1>"]}\n```',
+      '```xml\n<row><entry>Page 1, Panel 6</entry><entry>Quid? = What?</entry></row>\n```',
+      '<script src="/app/boot.js" onload="globalThis.listenXss=1"></script>',
+      '<img src=x onerror="globalThis.listenXss=1">',
+      '[unsafe](javascript:alert(1)) and [primary source](https://example.test/a/long/route).',
+      '## User', 'Second prompt.',
+      '## Assistant', 'Final reply after the second prompt.',
+    ].join('\n\n');
+    const model = { ...parseConversation(md, 'chatgpt'), id };
+    const raw = { id, md: model.msgs.map((m) => m.md) };
+    for (const msg of model.msgs) { delete msg.md; delete msg.details; }
+    const cached = await A.eval(`(async () => {
+      const db = await import('/app/db.js');
+      await db.put('convs', ${JSON.stringify(model)});
+      await db.put('raw', ${JSON.stringify(raw)});
+      await db.put('index', { id: '${id}', source: 'chatgpt', title: 'Listen fixture', n: ${model.msgs.length}, mtime: Date.now() });
+      await db.put('state', { id: '${id}', dirty: [], f: { read: { v: { u: 1 }, t: Date.now() } } });
+      await navigator.serviceWorker.ready;
+      const shell = await caches.open((await caches.keys()).find(key => key.startsWith('acv-shell-')));
+      return !!await shell.match('/app/speech.js') && !!await shell.match('/app/speech-data.js');
+    })()`);
+    check('speech modules precached by the service worker', cached);
+
+    let caseNumber = 0;
+    async function listen(hash) {
+      const path = `/app/listen.html?case=${++caseNumber}`;
+      await A.send('Page.navigate', { url: `${BASE}${path}#${hash}` });
+      for (let i = 0; i < 100; i++) {
+        const output = await A.eval(`(() => {
+          const area = document.querySelector('#article');
+          if (location.search !== '?case=${caseNumber}' || !area?.querySelector('.meta')) return null;
+          return { text: area.innerText, meta: area.querySelector('.meta').textContent,
+            prompts: area.querySelectorAll('blockquote').length, back: document.querySelector('#back').hash,
+            tables: area.querySelectorAll('table').length, details: area.querySelectorAll('details').length,
+            unsafe: !!area.querySelector('img, script, iframe, [onerror], [onload], a[href^="javascript:"]') || !!globalThis.listenXss,
+            links: [...area.querySelectorAll('a')].map(a => a.textContent),
+            overflow: document.documentElement.scrollWidth > innerWidth };
+        })()`).catch(() => null);
+        if (output) return output;
+        await sleep(50);
+      }
+      throw new Error('Listen view did not render');
+    }
+    const one = await listen(`c=${id}&s=one&m=2&p=1`);
+    const noPrompt = await listen(`c=${id}&s=one&m=2&p=0`);
+    check('Listen one response includes and shortens its prompt', one.prompts === 1 && !one.text.includes('Thanks in advance') &&
+      one.text.match(/Please do not skip/g)?.length === 1 && !one.text.includes('Second prompt') &&
+      !one.text.includes('Already read interim') && one.back === `#/c/${id}`);
+    check('Listen prompts off also reduces estimated time', noPrompt.prompts === 0 && /about 1 min/.test(noPrompt.meta) && one.meta !== noPrompt.meta);
+    check('Listen visible transformations preserve numbers, commands, draft, and XML', ['15 to 20 percent', 'Actual entries: 3,580',
+      'Budget: 706', 'double hyphen short, pipe', 'Please reply only if you disagree', 'cost: 1.00', 'Item 1: false',
+      'Page 1, Panel 6', 'Quid means What?'].every((s) => one.text.includes(s)) && !one.tables && !one.overflow);
+    check('Listen removes tool DOM and keeps untrusted content inert', !one.details && !one.unsafe &&
+      !/PRIVATE TOOL BODY|PRIVATE THINKING|example\.test/.test(one.text) && one.links.includes('primary source') &&
+      one.text.includes('<img src=x onerror=globalThis.listenXss=1>'));
+    const from = await listen(`c=${id}&s=from&m=2&p=1&r=1`);
+    check('Listen from here and Results only keep final replies', from.prompts === 1 && from.text.includes('Final reply after the second prompt') &&
+      from.text.includes('15 to 20 percent') && !/Interim before a tool|Already read interim/.test(from.text));
+    const feed = await listen('feed=1&h=0&p=1');
+    check('Listen unread feed includes the associated prompt and skips the read reply', feed.prompts === 2 &&
+      feed.text.includes('Final reply after the second prompt') && !feed.text.includes('Already read interim') && feed.back.startsWith('#/feed'));
+    try {
+      await A.send('Network.enable');
+      await A.send('Network.emulateNetworkConditions', { offline: true, latency: 0, downloadThroughput: -1, uploadThroughput: -1 });
+      const offline = await listen(`c=${id}&s=one&m=2&p=1`);
+      check('Listen opens from the offline shell and cached conversation', offline.text === one.text);
+    } finally {
+      await A.send('Network.emulateNetworkConditions', { offline: false, latency: 0, downloadThroughput: -1, uploadThroughput: -1 });
+      await A.go(`${BASE}/app/`);
+    }
   }
 
   if (run('sync')) {

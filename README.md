@@ -35,7 +35,7 @@ graphene (primary)                            plutonium (canonical origin)      
 - New messages never move the page. A "N new messages" pill and NEW tags appear instead.
 - Prompt navigator (tap the title), previous/next prompt, Back to where I was, a sticky current prompt and time left.
 - Switching: the dock's **Recent** button (`e`) lists the last 12 chats, most recent first, with unread counts and progress. The chat you just left is always on top, so flipping between two takes two taps. It's a sheet rather than tabs, because a list you read before tapping can reorder freely; a strip you tap by position can't. Also `Ctrl+P`, `Ctrl+Tab` (hold to go further back), `j`/`k`, `?` for help.
-- Listen (`/app/listen.html`): one tap on the headphones turns the chat, from where you are, into a plain article for Edge Read Aloud. It has no controls, tool logs or code, and Back returns to the same paragraph. A message's ⋮ menu offers *Listen to this*. The **unread feed** across chats (`#/feed`) has *Listen to all*.
+- Listen (`/app/listen.html`): the headphones open a speech-friendly article from where you are. Back returns to the same paragraph. A message's ⋮ menu offers *Listen to this*. The **unread feed** across chats (`#/feed`) has *Listen to all*.
 - Bookmarks, highlights (CSS Custom Highlight API, so the DOM is untouched), deep links (`#/c/<id>?m=12`), copy prompt + reply as Markdown or text, and export of highlights as Markdown.
 - Offline: the app shell is in the service worker. The index and reading state are kept forever; chats are kept 7 days after last access unless starred. Star a chat (the ☆ on each row, or the ⋮ menu) to keep it offline on every device: stars sync like reading state. The *Starred* filter lists them in your own order: drag the ⠿ grip (or focus it and press ↑/↓) to rearrange. The order is the star value itself, so a move rewrites only that chat and reorders on two devices merge. Recent and updated chats are prefetched.
 - Sync: local first, debounced, retried with backoff and on reconnect. Merges per chat and field by the time of the actual user edit.
@@ -86,3 +86,7 @@ Parsing lives in `app/parse.js` (`roleLines`, `readHeader`, `parseConversation` 
 ## Edge Read Aloud
 
 Use the app from an Edge home-screen shortcut, not an installed app: in a normal Edge tab, Read Aloud is in the menu. The manifest uses `"display": "browser"` to match. Read Aloud reads the Listen page from the top, which is where you were in the chat.
+
+Listen prepares visible text locally and works with cached chats offline. It reads tables as labelled rows, voices shell punctuation, keeps fenced drafts, and describes common structured data and simple diagrams. It removes thinking and recognized tool records before rendering. With prompts enabled, it drops standalone greetings, thanks, and adjacent duplicate sentences. The estimate uses the resulting text at 170 words per minute.
+
+Complex diagrams, executable code, malformed data, and unsupported syntax remain visible as source. The YAML reader handles simple mappings and sequences. CSV uses column numbers when it cannot infer headers. Some older Claude exports have tool output without a reliable end marker. Ambiguous text stays in the article to preserve the answer.

@@ -6,8 +6,7 @@ article h2 { font-size: 1.15em; margin: 2em 0 0.5em; }
 article .meta { font: 0.75rem var(--mono); color: var(--muted); }
 article blockquote { margin: 0.5em 0 1em; padding-left: 1em; border-left: 3px solid var(--rule); color: var(--muted); }
 article hr { border: 0; border-top: 1px solid var(--rule); margin: 2.5em 0; }
+article { overflow-wrap: anywhere; }
 article pre, article code { font-family: var(--mono); font-size: 0.85em; }
-article table { border-collapse: collapse; }
-article th, article td { border-bottom: 1px solid var(--rule); padding: 0.3em 0.5em; text-align: left; }
-article .omitted { font-style: italic; color: var(--muted); }
+article pre { white-space: pre-wrap; }
 footer { margin-top: 3rem; font: 0.8rem var(--mono); }

@@ -8,7 +8,7 @@ const SHELL = [
   '/app/vendor/marked.esm.js', '/app/icons.svg', '/app/icon.svg', '/app/icon-192.png', '/app/manifest.webmanifest',
   '/app/fonts/literata-latin-wght-normal.woff2', '/app/fonts/literata-latin-wght-italic.woff2',
   '/app/fonts/literata-latin-ext-wght-normal.woff2', '/app/fonts/jetbrains-mono-latin-wght-normal.woff2', '/app/fonts/ibm-plex-sans-latin-wght-normal.woff2',
-  '/app/listen.html', '/app/listen.js', '/app/listen.css',
+  '/app/listen.html', '/app/listen.js', '/app/listen.css', '/app/speech.js', '/app/speech-data.js',
 ];
 
 self.addEventListener('install', (e) => {

@@ -207,8 +207,8 @@ const countWords = (/** @type {string} */ s) => (s.match(/[\p{L}\p{N}][\p{L}\p{N
  * block whose body is kept as Markdown and rendered lazily when opened (tool logs dominate file size).
  * @returns {{blocks: string[], details: string[], prose: string, detailsWords: number, codeLines: number, lastDetails: number}}
  */
-export function renderBlocks(/** @type {string} */ md) {
-  const tokens = marked.lexer(guardHuge(cleanComponents(md)));
+export function renderBlocks(/** @type {string} */ md, prepare = cleanComponents) {
+  const tokens = marked.lexer(guardHuge(prepare(md)));
   const blocks = [], details = [];
   let prose = '', detailsWords = 0, codeLines = 0, lastDetails = -1;
   const addDetails = (/** @type {string} */ summary, /** @type {string} */ body) => {
@@ -251,7 +251,8 @@ export function renderBlocks(/** @type {string} */ md) {
 }
 
 /** Render Markdown (e.g. a details body) to safe HTML. */
-export const renderMarkdown = (/** @type {string} */ md) => marked.parse(cleanComponents(md), { async: false });
+export const renderMarkdown = (/** @type {string} */ md, prepare = cleanComponents) =>
+  marked.parse(prepare(md), { async: false });
 
 /** Plain first line for previews / prompt lists. */
 export function preview(/** @type {string} */ md, max = 240) {

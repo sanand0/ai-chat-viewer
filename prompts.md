@@ -1,5 +1,24 @@
 # Prompts
 
+## Improve Read Aloud, 01 Dec 2026
+
+<!--
+cd ~/code/ai-chat-viewer
+codex --model gpt-6.2-sol --config model_reasoning_effort=high
+-->
+
+Implement the prompt that begins with `<WritingBlock id="58219"...` from `~/Documents/chatgpt/Read Aloud for ai chat viewer.md`.
+
+---
+
+Clean up redundant code / files and commit.
+
+--- <!-- steering -->
+
+... including prompts.md which I edited.
+
+<!-- codex resume 01a2307e-0a72-7763-a431-6368d3a5d72a -->
+
 ## Allow stars, 30 Nov 2026
 
 <!--

@@ -1,5 +1,24 @@
 # Prompts
 
+## Handle Rich Text, 01 Dec 2026
+
+<!-- Read Aloud for ai-chat-viewer: https://chatgpt.com/c/6b0e3e9f-7ed0-83ec-b72e-d904baf44f60 -->
+
+<!-- Tue 1 Dec 2026, 4:29 PM SGT -->
+
+I implemented it, but there are still issues.
+
+For example, see `~/Documents/chatgpt/` for the chat with the ID 6b0d43c2-8eac-83ec-b223-985909903da2.
+How could the `<box>`, `<card>`, etc. be better converted to Markdown (even suited for audio listening)?
+
+Maybe the `chatcli backup` Markdown conversion mechanism (which also needs to be consistent with ~/code/chatgpt-to-markdown/) should improve?
+
+Analyze a few conversations. See how best to factor this in.
+
+---
+
+Proceed with the implementation. Test it. Keep it ready for npm publishing as the next version.
+
 ## Improve Read Aloud, 01 Dec 2026
 
 <!--

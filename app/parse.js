@@ -4,8 +4,9 @@
 // <details>/<summary> structure survive; everything else is escaped or converted to text. CSP
 // (script-src 'self', img-src 'self' data:) is the backstop.
 import { Marked } from './vendor/marked.esm.js';
+import { richToMarkdown } from './vendor/rich-to-markdown.js';
 
-export const PARSER_VERSION = 5;
+export const PARSER_VERSION = 6;
 
 // Keep in sync with ROLE_RE in acv.py. tests/parity.test.js checks both on real files.
 const ROLE_RE = /^(#{1,2}) (User|Assistant|ChatGPT|Claude|Gemini|Codex|System|Tool|human|assistant)[ \t]*$/;
@@ -16,9 +17,6 @@ const DETAILS_CLOSE_RE = /<\/details>\s*$/i;
 const ROLES = { User: 'user', human: 'user', System: 'system', Tool: 'tool' }; // others: assistant
 const UUID_RE = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i;
 
-// ChatGPT "rich UI" components serialized into exports. Stripped to their text content.
-const COMPONENTS = new Set(['card', 'row', 'box', 'grid', 'grid-item', 'text', 'caption', 'badge', 'icon', 'divider',
-  'spacer', 'WritingBlock', 'table-row', 'table-cell', 'stack', 'column', 'AsyncImage', 'Cite', 'Image', 'chart']);
 const INLINE_OK = /^<\/?(b|strong|i|em|u|s|del|ins|br|sup|sub|kbd|mark|small|code|wbr)\s*\/?>$/i;
 
 export const escapeHtml = (/** @type {string} */ s) =>
@@ -66,36 +64,8 @@ export function readHeader(/** @type {string} */ text) {
   return meta;
 }
 
-/**
- * Turn ChatGPT component markup into plain Markdown, outside code fences.
- * Lines inside component blocks are de-indented so they don't become indented code blocks.
- */
-export function cleanComponents(/** @type {string} */ md) {
-  if (!/<[A-Za-z]/.test(md)) return md;
-  let fence = '', depth = 0;
-  return md.split('\n').map((line) => {
-    let m;
-    if (fence) {
-      if ((m = CLOSE_RE.exec(line)) && m[1][0] === fence[0] && m[1].length >= fence.length) fence = '';
-      return line;
-    }
-    if ((m = FENCE_RE.exec(line)) && !depth) { fence = m[1]; return line; }
-    if (!line.includes('<') && !depth && !line.startsWith('{')) return line;
-    const wasDeep = depth > 0;
-    let out = line.replace(/<Link\s+url="([^"]*)"\s+title="([^"]*)"\s*\/>/g, (_, url, title) => `[${title}](${url})`)
-      .replace(/<\/?([A-Za-z][\w-]*)((?:\s+[\w-]+(?:=(?:"[^"]*"|'[^']*'|\{[^}]*\}|[^\s>]+))?)*)\s*(\/?)>/g, (tag, name, _attrs, self) => {
-        if (!COMPONENTS.has(name)) return tag;
-        if (!self) depth += tag.startsWith('</') ? -1 : 1;
-        depth = Math.max(0, depth);
-        return name === 'WritingBlock' ? '\n\n' : '';
-      });
-    if (wasDeep || depth) {
-      out = out.trim();
-      if (/^\{[#/:][^}]*\}$/.test(out)) return '';
-    }
-    return out;
-  }).join('\n');
-}
+/** Shared normalizer for legacy raw assistant exports. */
+export const cleanComponents = richToMarkdown;
 
 /**
  * marked's inline lexer is super-linear on huge paragraphs (e.g. a 370 KB pasted data dump takes ~0.5 s).
@@ -256,7 +226,7 @@ export const renderMarkdown = (/** @type {string} */ md, prepare = cleanComponen
 
 /** Plain first line for previews / prompt lists. */
 export function preview(/** @type {string} */ md, max = 240) {
-  const text = cleanComponents(md).replace(/```[\s\S]*?```/g, ' ').replace(/<[^>]+>/g, ' ')
+  const text = md.replace(/```[\s\S]*?```/g, ' ').replace(/<[^>]+>/g, ' ')
     .replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1').replace(/[*_`#>|~]+/g, '').replace(/\s+/g, ' ').trim();
   return text.length > max ? text.slice(0, max - 1) + '…' : text;
 }
@@ -275,7 +245,7 @@ export const hash = (/** @type {string} */ s) => {
 export function parseConversation(/** @type {string} */ text, /** @type {string} */ source) {
   const { meta, preamble, messages } = splitConversation(text);
   const msgs = messages.map((m) => {
-    const r = renderBlocks(m.md);
+    const r = renderBlocks(m.md, m.role === 'assistant' && source === 'chatgpt' ? cleanComponents : (s) => s);
     const words = countWords(r.prose);
     return {
       role: m.role, label: m.label, time: m.time, md: m.md, h: hash(m.md),

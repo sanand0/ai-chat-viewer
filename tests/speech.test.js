@@ -57,7 +57,7 @@ test('unwraps known and nested unknown exporter components while preserving lite
   assert.match(result, /Trade-offs.*Keep 25%/s);
   assert.match(result, /Draft/);
   assert.match(result, /Primary source/);
-  assert.match(cleanSpeechComponents('<Link title="here" url="https://example.test/substantive"/>'), /here: https:\/\/example.test\/substantive/);
+  assert.match(cleanSpeechComponents('<Link title="here" url="https://example.test/substantive"/>'), /\[here\]\(<https:\/\/example.test\/substantive>\)/);
   assert.doesNotMatch(result, /<card|<UnknownWidget|turn123view0/);
   for (const literal of ['`<text color="red">SVG</text>`', '```xml\n<card id="42"><text>Example</text></card>\n```', '<card id="42"><text>Example</text></card>']) {
     assert.equal(cleanSpeechComponents(literal), literal);
@@ -68,5 +68,6 @@ test('unwraps known and nested unknown exporter components while preserving lite
   assert.match(block, /console\.log\(`&lt;item&gt;`\);/);
   assert.equal(following.trim(), '<p>Following paragraph.</p>');
   const reader = renderBlocks(input).blocks.join('');
-  assert.match(reader, /<UnknownWidget|&lt;UnknownWidget/);
+  assert.doesNotMatch(reader, /<UnknownWidget|&lt;UnknownWidget/);
+  assert.match(reader, /Trade-offs/);
 });

@@ -1,143 +1,12 @@
 // @ts-check
 // Listen only. Input is the reader's safe HTML plus existing raw Markdown when needed to recover UI components.
-import { escapeHtml, renderBlocks, renderMarkdown } from './parse.js';
+import { renderBlocks, renderMarkdown, cleanComponents } from './parse.js';
 import { asciiFlow, directoryTree, endSentence, mermaidFlow, structured } from './speech-data.js';
 
 const exactCitation = /^(?:turn\d+(?:search|view|news|image|product|business|finance|file|reddit|forecast|sports)\d+|cite[^]*)$/i;
 const genericLink = /^(?:here|link|source|website|click here|read more|details|\[\d+\])$/i;
-const codeTicks = '\x60';
-const knownUI = new Set(('card row box grid grid-item text caption badge icon divider spacer WritingBlock table table-row table-cell ' +
-  'stack column AsyncImage AsyncImageGroup Cite MemoryCite Image chart Chart Entity Link CodeBlock MapWidgetV2 title ' +
-  'path rect circle line polyline polygon svg').split(' '));
-const blockUI = /^(?:card|box|grid|grid-item|row|column|stack|table|table-row|divider|spacer|WritingBlock|title)$/;
-const exporterSignal = /<(?:WritingBlock|CodeBlock|Chart|MapWidgetV2|Entity|Link|Cite|MemoryCite|AsyncImage(?:Group)?|card|row|box|grid(?:-item)?|text|caption|badge|icon|divider|spacer|table-(?:row|cell)|stack|column|Image|chart)\b/;
-const genericAttrs = /(?:^|\s)([A-Za-z_][\w:-]*)=(?:"((?:\\.|[^"\\])*)"|'([^']*)')/g;
-// Match a paired inline code span before looking for component tags inside it.
-const componentToken = /(?<!\x60)(\x60+)(?!\x60).*?(?<!\x60)\1(?!\x60)|<(\/?)([A-Za-z][\w:-]*)((?:[^<>"']|"(?:\\.|[^"\\])*"|'[^']*')*)>/g;
-const codeClose = '</CodeBlock>';
-
-function fence(/** @type {string} */ body, /** @type {string} */ language) {
-  let length = 3;
-  for (const run of body.matchAll(/\x60+/g)) length = Math.max(length, run[0].length + 1);
-  const ticks = codeTicks.repeat(length);
-  return '\n\n' + ticks + language + '\n' + body + '\n' + ticks + '\n\n';
-}
-
-const markdownText = (/** @type {string} */ value) => escapeHtml(value).replace(/[\\[\x60*_~]/g, '\\$&');
-
-/** Recover a literal structured attribute, without evaluating JSX expressions. */
-function componentData(/** @type {string} */ attrs) {
-  const attr = /(?:^|\s)(?:content|points|data)=\{(?=[\[{])/.exec(attrs);
-  if (!attr) return '';
-  const start = attr.index + attr[0].length;
-  let depth = 0;
-  for (const match of attrs.slice(start).matchAll(/"(?:\\.|[^"\\])*"|[\[\]{}]/g)) {
-    if (/^[\[{]$/.test(match[0])) depth++;
-    if (/^[\]}]$/.test(match[0]) && --depth === 0) return attrs.slice(start, start + match.index + 1);
-  }
-  return '';
-}
-
-/** Unwrap evidenced ChatGPT UI. Literal fences, inline code and ordinary HTML/XML stay source text. */
-export function cleanSpeechComponents(/** @type {string} */ source) {
-  if (!exporterSignal.test(source)) return source;
-  const stack = [], literal = [];
-  let marker = '';
-  /** @typedef {{ lines: string[], lang: string }} CodeBlock */
-  /** @type {CodeBlock | null} */
-  let codeBlock = null;
-  /** Consume literal code through its closing tag or continue onto the next line. */
-  function readCode(/** @type {CodeBlock} */ block, /** @type {string} */ line, /** @type {number} */ from) {
-    const close = line.indexOf(codeClose, from);
-    if (close < 0) {
-      block.lines.push(line.slice(from));
-      return { text: '', next: line.length };
-    }
-    block.lines.push(line.slice(from, close));
-    codeBlock = null;
-    return { text: fence(block.lines.join('\n').trimEnd(), block.lang), next: close + codeClose.length };
-  }
-  return source.split('\n').map((line) => {
-    let prefix = '';
-    if (codeBlock) {
-      const code = readCode(codeBlock, line, 0);
-      if (codeBlock) return '';
-      prefix = code.text;
-      line = line.slice(code.next);
-    }
-    const boundary = /^ {0,3}(\x60{3,}|~{3,})(.*)$/.exec(stack.length ? line.trimStart() : line);
-    if (marker) {
-      if (boundary && boundary[1][0] === marker[0] && boundary[1].length >= marker.length && !boundary[2].trim()) marker = '';
-      return prefix + (stack.length ? line.trimStart() : line);
-    }
-    if (boundary) { marker = boundary[1]; return prefix + (stack.length ? line.trimStart() : line); }
-    if (!stack.length && /^(?: {4}|\t)/.test(line)) return prefix + line;
-    const wasUI = stack.length > 0;
-    let cursor = 0, out = '';
-    componentToken.lastIndex = 0;
-    for (let match; (match = componentToken.exec(line));) {
-      const [tag, inlineCode, closing, name, attrs] = match;
-      out += line.slice(cursor, match.index);
-      cursor = componentToken.lastIndex;
-      if (inlineCode) { out += tag; continue; }
-      const self = /\/\s*$/.test(attrs);
-      if (literal.length) {
-        if (closing && literal.at(-1) === name) literal.pop();
-        else if (!closing && !self && literal.at(-1) === name) literal.push(name);
-        out += tag;
-        continue;
-      }
-      if (closing) {
-        if (stack.at(-1) !== name) out += tag;
-        else {
-          stack.pop();
-          out += blockUI.test(name) ? '\n\n' : /^(?:table-cell|badge|caption|text)$/.test(name) ? ' ' : '';
-        }
-        continue;
-      }
-      const signature = /^(?:Cite|MemoryCite|AsyncImage(?:Group)?|Chart|MapWidgetV2|Entity|WritingBlock|CodeBlock|Link)$/.test(name);
-      const layout = /^(?:card|box|row|grid|grid-item|stack|column|text|caption|badge|icon|spacer|divider|Image|chart)$/.test(name) &&
-        /(?:^|\s)(?:gap|align|justify|size|color|weight|fontSize|aspectRatio|variant)=/.test(attrs);
-      const nested = stack.length && (knownUI.has(name) || /[A-Z].*[A-Z]|-/.test(name));
-      if (!(layout || signature && (self || /\S/.test(attrs)) || nested)) {
-        if (!self && /^(?:svg|html|math|script|style|pre|template)$/i.test(name)) literal.push(name);
-        out += tag;
-        continue;
-      }
-      if (name === 'Cite' || name === 'MemoryCite') continue;
-      const fields = Object.fromEntries([...attrs.matchAll(genericAttrs)].map((m) => [m[1], m[2] ?? m[3]]));
-      if (name === 'CodeBlock' && (self || fields.language !== undefined)) {
-        const lang = (fields.language ?? '').replace(/[^\w+#.-]/g, '');
-        if (self) {
-          const body = fields.code ?? fields.content;
-          if (body) out += fence(body, lang);
-        } else {
-          codeBlock = { lines: [], lang };
-          const code = readCode(codeBlock, line, cursor);
-          out += code.text;
-          cursor = componentToken.lastIndex = code.next;
-        }
-        continue;
-      }
-      const label = fields.title ?? fields.label ?? fields.text ?? fields.value ?? fields.alt ??
-        fields.caption ?? fields.description ?? fields.ariaLabel ?? fields['aria-label'] ??
-        fields.content ?? (name === 'icon' ? '' : fields.name) ?? '';
-      if (name === 'Link') {
-        const href = fields.url ?? fields.href ?? '';
-        out += markdownText(!label ? href : genericLink.test(label) && href ? label + ': ' + href : label);
-      } else if (name === 'Entity') {
-        out += markdownText(label + (fields.disambig ? ' (' + fields.disambig + ')' : ''));
-      } else {
-        if (!self) stack.push(name);
-        const data = componentData(attrs);
-        out += (blockUI.test(name) ? '\n\n' : '') + markdownText(label) +
-          (label && !self ? ': ' : '') + (data ? fence(data, 'json') : self && label ? ' ' : '');
-      }
-    }
-    out += line.slice(cursor);
-    return prefix + (wasUI || stack.length ? out.replace(/^ +/gm, '') : out);
-  }).join('\n') + (codeBlock ? fence(codeBlock.lines.join('\n'), codeBlock.lang) : '');
-}
+// The same normalizer powers the reader and exporter. Keep this alias for callers/tests.
+export const cleanSpeechComponents = cleanComponents;
 
 const currencies = /** @type {Record<string, [string, string]>} */ ({
   '$': ['dollar', 'dollars'], '₹': ['rupee', 'rupees'], '€': ['euro', 'euros'], '£': ['pound', 'pounds'],
@@ -171,7 +40,7 @@ export function speakText(/** @type {string} */ text) {
     .replace(/(?<=\d)\s*(<=|>=|!=|[≤≥≠≈±÷−×+=<>*])\s*(?=[-−]?\d)/g, (_, op) => ' ' + ops[op] + ' ')
     .replace(/(^|[\s(])([≤≥≈±−])\s*(?=\d)/g, (_, space, op) => space + ops[op] + ' ')
     .replace(/\s*→\s*([^→\n]+?)\s*→\s*/g, ' leads to $1, which leads to ')
-    .replace(/\s*→\s*/g, ' leads to ').replace(/\s*←\s*/g, ' comes from ').replace(/\s*↔\s*/g, ' connects both ways with ')
+    .replace(/\s*→\s*/g, ' leads to ').replace(/\s*←\s*/g, ' comes from ').replace(/\s*↔\s*/g, ' connects both ways with ').replace(/↕/g, ' connects both ways ').replace(/↓/g, ' leads to ').replace(/↑/g, ' comes from ')
     .replace(acronyms, (a) => [...a].join(' '));
 }
 
@@ -321,8 +190,9 @@ function shortenPrompt(/** @type {DocumentFragment} */ fragment) {
 
 /** Existing cached HTML is sufficient except when ChatGPT's reader normalization obscured a component. */
 export function renderSpeech(/** @type {string} */ html, { raw = '', source = '', prompt = false, results = false, interimUntil = -1, depth = 0 } = {}) {
-  if (source === 'chatgpt' && exporterSignal.test(raw)) {
-    const { blocks, lastDetails } = renderBlocks(raw, cleanSpeechComponents);
+  const normalized = source === 'chatgpt' && !prompt && raw ? cleanSpeechComponents(raw) : raw;
+  if (normalized !== raw) {
+    const { blocks, lastDetails } = renderBlocks(normalized, (s) => s);
     html = blocks.join('\n');
     interimUntil = lastDetails < blocks.length - 1 ? lastDetails : -1;
   }

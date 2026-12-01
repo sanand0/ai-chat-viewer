@@ -3,6 +3,13 @@
 canonical := "https://plutonium.tail87dc61.ts.net:8443"
 scratch := env("TMPDIR", "/tmp") / "ai-chat-viewer-dev"
 
+# Refresh the shared browser-compatible Markdown converter after upstream changes.
+sync-rich:
+    cp ../chatgpt-to-markdown/scraper-format.js app/vendor/
+    sed 's|from "acorn"|from "./acorn.esm.js"|' ../chatgpt-to-markdown/rich-to-markdown.js > app/vendor/rich-to-markdown.js
+    cp ../chatgpt-to-markdown/node_modules/acorn/dist/acorn.mjs app/vendor/acorn.esm.js
+    cp ../chatgpt-to-markdown/node_modules/acorn/LICENSE app/vendor/acorn.LICENSE
+
 # Unit tests (Python + JS) and Python/JS parser parity on the real corpus
 test:
     for f in app/*.js; do node --check "$f" || exit 1; done

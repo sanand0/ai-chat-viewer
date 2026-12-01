@@ -83,6 +83,12 @@ Parsing lives in `app/parse.js` (`roleLines`, `readHeader`, `parseConversation` 
 | Cold open of a 1.8 MB chat (fetch + worker parse) | ~0.7 s |
 | Graphene failover | first request 85 ms, then 21 ms (Graphene marked down) |
 
+## Rich ChatGPT exports
+
+`chatcli backup` uses `chatgpt-to-markdown` for semantic Markdown; the viewer vendors
+the same converter for legacy exports, without native metadata. Refresh with `just sync-rich`
+when the upstream converter changes. The Listen view handles pronunciation and speech-specific formatting.
+
 ## Edge Read Aloud
 
 Use the app from an Edge home-screen shortcut, not an installed app: in a normal Edge tab, Read Aloud is in the menu. The manifest uses `"display": "browser"` to match. Read Aloud reads the Listen page from the top, which is where you were in the chat.

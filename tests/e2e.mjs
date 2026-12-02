@@ -80,7 +80,7 @@ console.log("connected; creating device A");
 const A = await device("A");
 console.log("device A ready");
 try {
-  await A.go(`${BASE}/app/`);
+  await A.go(`${BASE}/chats/`);
   const info = await A.eval(`({ n: acv.S.entries.length, hosts: acv.S.meta.hosts })`);
   check('index loads', info.n > 1000, `${info.n} chats; hosts ${JSON.stringify((info.hosts ?? []).map((h) => [h.name, h.ok]))}`);
   // Pick test conversations from the real index.
@@ -104,7 +104,7 @@ try {
 
   if (run('search')) {
     const t = await A.eval(`(async () => {
-      const { prepare, search } = await import('/app/fuzzy.js');
+      const { prepare, search } = await import('/chats/fuzzy.js');
       const titles = acv.S.entries.map(e => e.title || e.file);
       const list = Array.from({ length: 10000 }, (_, i) => titles[i % titles.length] + (i >= titles.length ? ' ' + i : ''));
       const items = prepare(list);
@@ -213,7 +213,7 @@ try {
     await A.send('Network.emulateNetworkConditions', { offline: true, latency: 0, downloadThroughput: -1, uploadThroughput: -1 });
     // Also take the service worker's network away, so only caches can answer.
     await A.eval(`(async () => { await navigator.serviceWorker.ready; })()`);
-    await A.send('Page.navigate', { url: `${BASE}/app/#/c/${ids.heavy}` });
+    await A.send('Page.navigate', { url: `${BASE}/chats/#/c/${ids.heavy}` });
     await sleep(2500);
     const off = await A.eval(`({ ready: !!window.acv, cur: window.acv?.S.cur?.id, msgs: document.querySelectorAll('.conv:not([hidden]) .msg').length,
       fresh: document.querySelector('#freshness')?.textContent, online: navigator.onLine })`).catch((e) => ({ error: String(e) }));
@@ -237,7 +237,7 @@ try {
       '```markdown\nDear team,\n\nPlease reply only if you disagree.\n\nThanks,\nSam\n```',
       '```json\n{"cost":1.00,"items":[false,"<img src=x onerror=globalThis.listenXss=1>"]}\n```',
       '```xml\n<row><entry>Page 1, Panel 6</entry><entry>Quid? = What?</entry></row>\n```',
-      '<script src="/app/boot.js" onload="globalThis.listenXss=1"></script>',
+      '<script src="/chats/boot.js" onload="globalThis.listenXss=1"></script>',
       '<img src=x onerror="globalThis.listenXss=1">',
       '[unsafe](javascript:alert(1)) and [primary source](https://example.test/a/long/route).',
       '## User', 'Second prompt.',
@@ -247,20 +247,20 @@ try {
     const raw = { id, md: model.msgs.map((m) => m.md) };
     for (const msg of model.msgs) { delete msg.md; delete msg.details; }
     const cached = await A.eval(`(async () => {
-      const db = await import('/app/db.js');
+      const db = await import('/chats/db.js');
       await db.put('convs', ${JSON.stringify(model)});
       await db.put('raw', ${JSON.stringify(raw)});
       await db.put('index', { id: '${id}', source: 'chatgpt', title: 'Listen fixture', n: ${model.msgs.length}, mtime: Date.now() });
       await db.put('state', { id: '${id}', dirty: [], f: { read: { v: { u: 1 }, t: Date.now() } } });
       await navigator.serviceWorker.ready;
       const shell = await caches.open((await caches.keys()).find(key => key.startsWith('acv-shell-')));
-      return !!await shell.match('/app/speech.js') && !!await shell.match('/app/speech-data.js');
+      return !!await shell.match('/chats/speech.js') && !!await shell.match('/chats/speech-data.js');
     })()`);
     check('speech modules precached by the service worker', cached);
 
     let caseNumber = 0;
     async function listen(hash) {
-      const path = `/app/listen.html?case=${++caseNumber}`;
+      const path = `/chats/listen.html?case=${++caseNumber}`;
       await A.send('Page.navigate', { url: `${BASE}${path}#${hash}` });
       for (let i = 0; i < 100; i++) {
         const output = await A.eval(`(() => {
@@ -303,14 +303,14 @@ try {
       check('Listen opens from the offline shell and cached conversation', offline.text === one.text);
     } finally {
       await A.send('Network.emulateNetworkConditions', { offline: false, latency: 0, downloadThroughput: -1, uploadThroughput: -1 });
-      await A.go(`${BASE}/app/`);
+      await A.go(`${BASE}/chats/`);
     }
   }
 
   if (run('sync')) {
     const B = await device('B');
     try {
-      await B.go(`${BASE}/app/`);
+      await B.go(`${BASE}/chats/`);
       const id = ids.recent[2];
       await A.open(id);
       await B.open(id);
@@ -384,7 +384,7 @@ try {
       check('fallback while graphene unreachable', during.host === 'plutonium' && after.host === 'plutonium', `first ${during.ms} ms, then ${after.ms} ms`);
       // Never replace a newer cached copy with Plutonium's older replica.
       const res = [];
-      for (const id of cands) res.push(await A.eval(`(async () => { const before = acv.S.views.get('${id}')?.model.mtime ?? (await (await import('/app/db.js')).get('convs', '${id}'))?.mtime;
+      for (const id of cands) res.push(await A.eval(`(async () => { const before = acv.S.views.get('${id}')?.model.mtime ?? (await (await import('/chats/db.js')).get('convs', '${id}'))?.mtime;
         const r = await fetch('/api/c/${id}', { cache: 'no-store' }); await r.text();
         const stale = r.headers.get('X-Chat-Stale') === '1';
         location.hash = '#/c/${id}'; await new Promise(r => setTimeout(r, 300));

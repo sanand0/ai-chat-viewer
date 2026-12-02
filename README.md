@@ -35,7 +35,7 @@ graphene (primary)                            plutonium (canonical origin)      
 - New messages never move the page. A "N new messages" pill and NEW tags appear instead.
 - Prompt navigator (tap the title), previous/next prompt, Back to where I was, a sticky current prompt and time left.
 - Switching: the dock's **Recent** button (`e`) lists the last 12 chats, most recent first, with unread counts and progress. The chat you just left is always on top, so flipping between two takes two taps. It's a sheet rather than tabs, because a list you read before tapping can reorder freely; a strip you tap by position can't. Also `Ctrl+P`, `Ctrl+Tab` (hold to go further back), `j`/`k`, `?` for help.
-- Listen (`/app/listen.html`): the headphones open a speech-friendly article from where you are. Back returns to the same paragraph. A message's ⋮ menu offers *Listen to this*. The **unread feed** across chats (`#/feed`) has *Listen to all*.
+- Listen (`/chats/listen.html`): the headphones open a speech-friendly article from where you are. Back returns to the same paragraph. A message's ⋮ menu offers *Listen to this*. The **unread feed** across chats (`#/feed`) has *Listen to all*.
 - Bookmarks, highlights (CSS Custom Highlight API, so the DOM is untouched), deep links (`#/c/<id>?m=12`), copy prompt + reply as Markdown or text, and export of highlights as Markdown.
 - Offline: the app shell is in the service worker. The index and reading state are kept forever; chats are kept 7 days after last access unless starred. Star a chat (the ☆ on each row, or the ⋮ menu) to keep it offline on every device: stars sync like reading state. The *Starred* filter lists them in your own order: drag the ⠿ grip (or focus it and press ↑/↓) to rearrange. The order is the star value itself, so a move rewrites only that chat and reorders on two devices merge. Recent and updated chats are prefetched.
 - Sync: local first, debounced, retried with backoff and on reconnect. Merges per chat and field by the time of the actual user edit.
@@ -47,7 +47,7 @@ just test         # Python + JS unit tests, Python/JS parser parity on all real 
 just deploy       # test → graphene (timer + serve) → plutonium (ssh) → smoke test
 just plutonium    # redeploy Plutonium only
 just e2e          # browser end-to-end tests on the canonical URL via CDP :9222, incl. Graphene failover
-just dev          # local loopback server at http://127.0.0.1:8799/app/ (Graphene as upstream)
+just dev          # local loopback server at http://127.0.0.1:8799/chats/ (Graphene as upstream)
 ```
 
 - Graphene: `systemctl --user status ai-chat-viewer-index.path ai-chat-viewer-index.timer`; `journalctl --user -u ai-chat-viewer-index`.

@@ -192,12 +192,14 @@ class Http(unittest.TestCase):
         self.assertEqual(self.req('GET', '/api/health')[0], 200)
 
     def test_static_allowlist(self):
-        self.assertEqual(self.req('GET', '/app/')[0], 200)
+        self.assertEqual(self.req('GET', '/')[1]['Location'], '/chats/')
+        self.assertEqual(self.req('GET', '/chats/')[0], 200)
+        self.assertEqual(self.req('GET', '/app/')[1]['Location'], '/chats/')
         status, headers, body = self.req('GET', '/sw.js')
         self.assertEqual(status, 200)
         self.assertNotIn(b'__VERSION__', body)
-        self.assertEqual(self.req('GET', '/app/listen.html')[0], 200)
-        for path in ['/acv.py', '/app/../acv.py', '/deploy/config.plutonium.json', '/index.html', '/listen.html']:
+        self.assertEqual(self.req('GET', '/chats/listen.html')[0], 200)
+        for path in ['/acv.py', '/chats/../acv.py', '/deploy/config.plutonium.json', '/index.html', '/listen.html']:
             self.assertEqual(self.req('GET', path)[0], 404, path)
 
     def test_index_merge_prefers_newest_and_delta(self):

@@ -1,5 +1,18 @@
 # Prompts
 
+## Change app URL,02 Dec 2026
+
+<!--
+cd ~/code/ai-chat-viewer
+codex --model gpt-6-luna --config model_reasoning_effort=high
+-->
+
+This app is deployed at `https://plutonium.tail87dc61.ts.net:8443/app/`.
+Instead, ensure that it gets deployed at `https://plutonium.tail87dc61.ts.net:8443/chats/`.
+Deploy and verify.
+
+<!-- codex resume 01a2352a-398d-7873-baa0-df620415f96d -->
+
 ## Handle Rich Text, 01 Dec 2026
 
 <!-- Read Aloud for ai-chat-viewer: https://chatgpt.com/c/6b0e3e9f-7ed0-83ec-b72e-d904baf44f60 -->

@@ -581,12 +581,15 @@ def make_handler(svc: Service):
 
         def static(self, path: str):
             if path in ('/', ''):
-                return self.send(302, b'', headers={'Location': '/app/'})
-            # Allowlist: files shipped in app/, under /app/, plus the service worker at the root.
+                return self.send(302, b'', headers={'Location': '/chats/'})
+            if path == '/app' or path.startswith('/app/'):
+                target = '/chats/' + path[len('/app/'):] if path.startswith('/app/') else '/chats/'
+                return self.send(301, b'', headers={'Location': target})
+            # Allowlist: files shipped in app/, under /chats/, plus the service worker at the root.
             if path == '/sw.js':
                 rel = 'sw.js'
-            elif path.startswith('/app/'):
-                rel = path[len('/app/'):] or 'index.html'
+            elif path.startswith('/chats/'):
+                rel = path[len('/chats/'):] or 'index.html'
             else:
                 return self.deny(404, 'not found')
             if cfg['dev']:

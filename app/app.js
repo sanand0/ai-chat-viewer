@@ -877,7 +877,7 @@ function toggleBookmark(/** @type {View} */ view, /** @type {number} */ i) {
 // ------------------------------------------------------------------ copy helpers
 const msgText = (/** @type {Element} */ el) =>
   [...(el.querySelector('.body')?.children ?? [])].filter((c) => c.tagName !== 'DETAILS').map((c) => c.textContent?.trim()).join('\n\n');
-const deepLink = (/** @type {string} */ id, /** @type {number} */ i) => `${location.origin}/app/#/c/${id}?m=${i}`;
+const deepLink = (/** @type {string} */ id, /** @type {number} */ i) => `${location.origin}/chats/#/c/${id}?m=${i}`;
 
 /** The prompt + all responses of the turn containing message i. */
 function turnOf(/** @type {any} */ model, /** @type {number} */ i) {
@@ -967,7 +967,7 @@ function convMenu() {
     ['sparkles', results ? 'Show everything' : 'Results only', () => setMode(mode, !results)],
     [starred ? 'star-off' : 'star', starred ? 'Unstar' : 'Star (keeps it offline)', () => toggleStar(id)],
     [unread ? 'check-check' : 'mail', unread ? 'Mark read' : 'Mark unread', () => markRead(id, !unread)],
-    ['link', 'Copy link', () => copy(`${location.origin}/app/#/c/${id}`, 'Link copied')],
+    ['link', 'Copy link', () => copy(`${location.origin}/chats/#/c/${id}`, 'Link copied')],
     ['refresh-cw', 'Check for updates', () => checkForUpdate(id, true)],
     ['highlighter', 'Saved & highlights', () => { location.hash = '#/saved'; }],
     ['keyboard', 'Keyboard shortcuts', () => /** @type {HTMLDialogElement} */ ($('#help-dialog')).showModal()],
@@ -1362,7 +1362,7 @@ function savedMarkdown() {
   const lines = [`# Highlights and bookmarks`, '', `_Exported ${new Date().toISOString().slice(0, 10)} from AI Chat Viewer_`, ''];
   for (const g of savedItems()) {
     const title = g.e?.title ?? g.id;
-    lines.push(`## ${title}`, '', `${srcName(g.e?.source ?? '')}${g.e?.url ? ` · [original](${g.e.url})` : ''} · [viewer](${location.origin}/app/#/c/${g.id})`, '');
+    lines.push(`## ${title}`, '', `${srcName(g.e?.source ?? '')}${g.e?.url ? ` · [original](${g.e.url})` : ''} · [viewer](${location.origin}/chats/#/c/${g.id})`, '');
     for (const it of g.items) {
       const where = `[message ${it.m + 1}](${deepLink(g.id, it.m)}) · ${new Date(it.t).toISOString().slice(0, 10)}`;
       if (it.kind === 'highlight') lines.push(...it.q.trim().split('\n').map((/** @type {string} */ l) => `> ${l}`), '', `— ${where}`, '');

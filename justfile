@@ -17,7 +17,7 @@ test:
     node --test tests/*.test.js
     node tests/parity.mjs ~/.local/share/ai-chat-viewer/www/index.json ~/Documents
 
-# Local loopback server for development (http://127.0.0.1:8799/app/), Graphene mirror as upstream
+# Local loopback server for development (http://127.0.0.1:8799/chats/), Graphene mirror as upstream
 dev:
     mkdir -p {{scratch}}
     printf '{"host":"graphene-dev","dev":true,"port":8799,"cache":"%s/cache","db":"%s/state.sqlite","upstreams":[{"name":"graphene","url":"https://graphene.tail87dc61.ts.net:8443"}]}' "{{scratch}}" "{{scratch}}" > {{scratch}}/config.json
@@ -45,7 +45,7 @@ plutonium:
 # Smoke test the canonical URL from this machine (must be on the tailnet)
 smoke:
     curl -sf {{canonical}}/api/health | jaq -c '.hosts[] | {name, ok, count}'
-    curl -sf -o /dev/null -w 'app %{http_code} %{size_download}B %{time_total}s\n' {{canonical}}/app/
+    curl -sf -o /dev/null -w 'app %{http_code} %{size_download}B %{time_total}s\n' {{canonical}}/chats/
     curl -sf -o /dev/null -w 'index %{http_code} %{size_download}B (gzip) %{time_total}s\n' -H 'Accept-Encoding: gzip' {{canonical}}/api/index
 
 # Test, deploy everywhere, smoke test

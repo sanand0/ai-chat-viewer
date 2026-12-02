@@ -1464,9 +1464,12 @@ function route() {
     S.route = 'library';
     if (S.cur) savePos(S.cur);
     document.body.classList.add('lib-open');
-    /** @type {HTMLInputElement} */ ($('#q')).value = params.get('q') ?? /** @type {HTMLInputElement} */ ($('#q')).value;
-    if (params.get('sort')) /** @type {HTMLSelectElement} */ ($('#sort')).value = params.get('sort') ?? 'updated';
-    if (params.get('f')) for (const b of $$('#filters button')) b.setAttribute('aria-pressed', String(b.dataset.f === params.get('f')));
+    /** @type {HTMLInputElement} */ ($('#q')).value = params.get('q') ?? '';
+    const sort = params.get('sort');
+    /** @type {HTMLSelectElement} */ ($('#sort')).value = sort && Object.hasOwn(SORTS, sort) ? sort : 'updated';
+    const filter = params.get('f');
+    const validFilter = $$('#filters button').some((b) => b.dataset.f === filter) ? filter : 'all';
+    for (const b of $$('#filters button')) b.setAttribute('aria-pressed', String(b.dataset.f === validFilter));
     S.shown = PAGE;
     renderLibrary();
   }
@@ -1482,9 +1485,18 @@ function libraryUrl() {
   return `#/${p.size ? '?' + p : ''}`;
 }
 function showLibrary() {
-  if (matchMedia('(min-width: 1100px)').matches) { $('#q').focus(); /** @type {HTMLInputElement} */ ($('#q')).select(); return; }
-  location.hash = libraryUrl();
+  if (S.route !== 'library') location.hash = libraryUrl();
   setTimeout(() => { $('#q').focus(); /** @type {HTMLInputElement} */ ($('#q')).select(); }, 30);
+}
+
+function toggleStarredFilter() {
+  const filter = currentFilter() === 'starred' ? 'all' : 'starred';
+  for (const b of $$('#filters button')) b.setAttribute('aria-pressed', String(b.dataset.f === filter));
+  S.shown = PAGE;
+  if (S.route === 'library') {
+    renderLibrary();
+    history.replaceState(null, '', libraryUrl());
+  } else location.hash = libraryUrl();
 }
 
 // ------------------------------------------------------------------ settings
@@ -1776,8 +1788,9 @@ function bindKeys() {
     if (e.altKey && e.key === 'ArrowLeft' && S.cur?.back.length) { e.preventDefault(); return goBack(); }
     if (typing || e.ctrlKey || e.metaKey || e.altKey || document.querySelector('dialog[open]')) return;
     const keys = {
-      '/': showLibrary, e: () => openRecent(true), j: () => stepPrompt(1), k: () => stepPrompt(-1), n: () => stepMessage(1), N: () => stepMessage(-1),
-      b: goBack, s: () => setMode('scan'), r: () => setMode('read'), p: () => setMode('prompts'),
+      '/': showLibrary, e: () => openRecent(true), c: () => S.cur && $('.conv-head a[href]', S.cur.el)?.click(),
+      j: () => stepPrompt(1), k: () => stepPrompt(-1), n: () => stepMessage(1), N: () => stepMessage(-1),
+      '*': toggleStarredFilter, b: goBack, s: () => setMode('scan'), r: () => setMode('read'), p: () => setMode('prompts'),
       x: () => setMode(modeOf(S.cur?.id ?? '').m, !modeOf(S.cur?.id ?? '').r), g: openPrompts,
       l: () => $('#listen-btn').click(), u: () => S.cur && markRead(S.cur.id, false),
       o: () => { const v = S.cur; const i = v && currentAnchor(v)?.m; if (v && i !== undefined) toggleMsg(v, i, !$(`#m${i}`, v.el)?.classList.contains('open')); },

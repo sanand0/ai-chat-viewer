@@ -1,5 +1,27 @@
 # Prompts
 
+## Shortcut for original chat, starred, and views, 02 Dec 2026
+
+<!--
+cd ~/code/ai-chat-viewer
+codex --model gpt-6-luna --config model_reasoning_effort=high
+-->
+
+Add an intuitive, guessable keyboard shortcut that, when pressed from a chat, will open the original chat link on ChatGPT / Claude in a new tab.
+It's effectively the same as clicking the "Open in ChatGPT / Claude" link, but more convenient.
+
+---
+
+Add a keyboard shortcut to switch to the "Starred" view.
+Also make sure that the views and filters are bookmarkable, minimally.
+Implement this in the most elegant, lightweight, canonical, modern way.
+
+---
+
+Convert `*` into a TOGGLE for starred messages. If `f=starred`, remove it. Else set `f=starred`.
+
+<!-- codex resume 01a23539-d39a-7f70-9300-35fc2710db7e -->
+
 ## Change app URL,02 Dec 2026
 
 <!--

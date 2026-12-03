@@ -71,3 +71,15 @@ test('unwraps known and nested unknown exporter components while preserving lite
   assert.doesNotMatch(reader, /<UnknownWidget|&lt;UnknownWidget/);
   assert.match(reader, /Trade-offs/);
 });
+
+test('archive wrappers are invisible in normal and Listen output, preserving their body', () => {
+  const body = '**Status**\n\n| Name | Count |\n|---|---|\n| A | 2 |';
+  const wrapped = '<box data-markdown>\n\n'+body+'\n\n</box>';
+  assert.equal(cleanSpeechComponents(wrapped),body);
+  assert.deepEqual(renderBlocks(wrapped).blocks,renderBlocks(body).blocks);
+  assert.match(renderBlocks(wrapped).blocks.join(''), /<table>/);
+  const draft = '<writing-block data-markdown>\n\nDear team,\n\n~~~xml\n</writing-block>\n<box gap={1}>Literal</box>\n~~~\n\nThanks.\n\n</writing-block>';
+  assert.equal(cleanSpeechComponents(draft),draft.slice(draft.indexOf('Dear team'),draft.lastIndexOf('\n\n</writing-block>')));
+  const code = '~~~xml\n<box data-markdown>\n\nLiteral\n\n</box>\n~~~';
+  assert.equal(cleanSpeechComponents(code),code);
+});

@@ -6,7 +6,7 @@
 import { Marked } from './vendor/marked.esm.js';
 import { richToMarkdown } from './vendor/rich-to-markdown.js';
 
-export const PARSER_VERSION = 6;
+export const PARSER_VERSION = 7;
 
 // Keep in sync with ROLE_RE in acv.py. tests/parity.test.js checks both on real files.
 const ROLE_RE = /^(#{1,2}) (User|Assistant|ChatGPT|Claude|Gemini|Codex|System|Tool|human|assistant)[ \t]*$/;
@@ -65,7 +65,7 @@ export function readHeader(/** @type {string} */ text) {
 }
 
 /** Shared normalizer for legacy raw assistant exports. */
-export const cleanComponents = richToMarkdown;
+export const cleanComponents = (md) => richToMarkdown(md, {}, { wrappers: false });
 
 /**
  * marked's inline lexer is super-linear on huge paragraphs (e.g. a 370 KB pasted data dump takes ~0.5 s).

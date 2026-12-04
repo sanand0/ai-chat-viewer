@@ -29,6 +29,7 @@ graphene (primary)                            plutonium (canonical origin)      
 ## Features
 
 - Library search: type words or fragments you remember from a title, in any order (`"quoted phrase"` keeps words together). Matches are listed in the chosen sort, *Updated* by default. *Relevance* switches to VS Code-style fuzzy ranking (initials, typos), which is also the fallback when no title contains every word. There are also filters (starred, unread, updated, saved, offline, source), unread counts and read progress. Search, sort and filter are in the URL, so library views can be bookmarked or shared.
+- Library actions: swipe a chat right to mark it read or left to mark it unread. Use the chat’s ⋮ button for read status, starring, copying a link, opening the original chat, or listening.
 - Reader: Kindle-style serif column. Every message shows its length, reading time and "% hidden". Messages clamp to N lines; tap the body, rail or header to expand or collapse. Tool and thinking `<details>` stay collapsed and load lazily.
 - Modes: **Scan**, **Read**, **Prompts**, plus **Results only** (`x`), which hides tool calls, thinking, interim commentary and intermediate agent messages.
 - Position is stored as message + paragraph + offset (with a text snippet). It survives reloads, resizes, font changes, file changes and cache expiry, and syncs across devices.

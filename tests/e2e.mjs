@@ -35,6 +35,16 @@ async function device(name) {
   const d = {
     name, browserContextId, targetId, sessionId,
     send: (m, p) => send(m, p, sessionId),
+    async swipe(x, y, dx, dy, { end = 'touchEnd', settle = 450 } = {}) {
+      const touch = (type, touchPoints = []) => d.send('Input.dispatchTouchEvent', { type, touchPoints });
+      await touch('touchStart', [{ x, y }]);
+      for (let step = 1; step <= 8; step++) {
+        await touch('touchMove', [{ x: x + dx * step / 8, y: y + dy * step / 8 }]);
+      }
+      await sleep(120); // finish the deliberate gesture without fling momentum
+      await touch(end);
+      if (settle) await sleep(settle);
+    },
     async eval(expression) {
       const r = await send('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true }, sessionId);
       if (r.exceptionDetails) throw new Error(`${name}: ${r.exceptionDetails.exception?.description ?? r.exceptionDetails.text}`);
@@ -203,6 +213,85 @@ try {
     const big = await A.eval(`acv.currentAnchor(acv.S.cur)`);
     check('same paragraph after font size change', big.m === before.m && big.b === before.b, JSON.stringify(big));
     await A.eval(`(() => { acv.prefs.font = 18; acv.applyPrefs(); })()`);
+    await A.send('Emulation.setDeviceMetricsOverride', { width: 412, height: 915, deviceScaleFactor: 2.6, mobile: true });
+  }
+
+  // These actions write read status, so exercise them only against a local test server.
+  if (run('mobile-ui') && ['127.0.0.1', 'localhost'].includes(new URL(BASE).hostname)) {
+    await A.send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 2 });
+    await A.open(ids.heavy);
+    // Model mobile browser chrome collapsing and expanding during successive opposite swipes.
+    const setHeight = (height) => A.send('Emulation.setDeviceMetricsOverride',
+      { width: 412, height, deviceScaleFactor: 2.6, mobile: true });
+    await A.eval('window.scrollTo(0, 1500)');
+    await sleep(850); // let the reader save its position before swiping
+    for (const [dy, height] of [[-220, 980], [220, 915]]) {
+      const before = await A.eval('scrollY');
+      await A.swipe(200, 400, 0, dy, { settle: 0 });
+      const after = await A.eval('scrollY');
+      await setHeight(height);
+      await sleep(800);
+      const resized = await A.eval('scrollY');
+      check(`reader reverses scroll and holds position after height change to ${height}`,
+        Math.abs((after - before) + dy) < 35 && Math.abs(resized - after) < 12,
+        `${before} → ${after} → ${resized}`);
+    }
+
+    await A.eval("location.hash = '#/'");
+    await sleep(1400);
+    const first = await A.eval(`(() => {
+      const row = document.querySelector('#results .row');
+      const r = row.getBoundingClientRect();
+      return { id: row.dataset.id, y: r.top + r.height / 2 };
+    })()`);
+    const unread = () => A.eval(`acv.unreadOf(acv.S.byId.get(${JSON.stringify(first.id)})) > 0`);
+    await A.swipe(210, first.y, -135, 3);
+    check('left swipe marks unread and stays in the library', await unread() && await A.eval("acv.S.route === 'library'"));
+    await A.swipe(190, first.y, 45, 2);
+    check('short horizontal swipe preserves unread state and does not open the chat', await unread() && await A.eval("acv.S.route === 'library'"));
+    await A.swipe(190, first.y, 150, 2, { end: 'touchCancel' });
+    check('cancelled swipe preserves unread state', await unread());
+    await A.swipe(190, first.y, 150, 2);
+    check('right swipe marks read and stays in the library', !await unread() && await A.eval("acv.S.route === 'library'"));
+    await A.swipe(195, first.y, -38, -180);
+    check('vertical touch scrolls the library without marking the chat', !await unread() &&
+      await A.eval("acv.S.route === 'library' && document.querySelector('#library').scrollTop > 90"));
+
+    await A.send('Emulation.setTouchEmulationEnabled', { enabled: false });
+    await A.send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 900, deviceScaleFactor: 1, mobile: false });
+    const click = async (selector, label) => {
+      const at = await A.eval(`(() => {
+        const el = [...document.querySelectorAll(${JSON.stringify(selector)})].find(
+          el => !${JSON.stringify(label ?? '')} || el.textContent.trim() === ${JSON.stringify(label ?? '')});
+        if (!el) return null;
+        el.scrollIntoView({ block: 'center' });
+        const r = el.getBoundingClientRect();
+        const x = r.x + r.width / 2, y = r.y + r.height / 2;
+        const hit = document.elementFromPoint(x, y);
+        return { x, y, hit: el.contains(hit) };
+      })()`);
+      if (!at?.hit) return false;
+      const { x, y } = at;
+      await A.send('Input.dispatchMouseEvent', { type: 'mousePressed', x, y, button: 'left', clickCount: 1 });
+      await A.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x, y, button: 'left', clickCount: 1 });
+      return true;
+    };
+    await click('#results .chat-menu');
+    await sleep(250);
+    const labels = await A.eval("[...document.querySelectorAll('#sheet[open] #sheet-actions > *')].map(el => el.textContent.trim())");
+    check('mouse opens actions for the row', ['Mark unread', 'Copy link', 'Listen', 'Star (keeps it offline)'].every(l => labels.includes(l)), labels.join(', '));
+    const marked = await click('#sheet-actions button', 'Mark unread');
+    await sleep(150);
+    const focus = await A.eval("({ route: acv.S.route, active: document.activeElement.className, id: document.activeElement.dataset.id, open: document.querySelector('#sheet').open })");
+    const isUnread = await unread();
+    check('mouse marks chat unread and restores focus to the row menu', marked && isUnread &&
+      focus.route === 'library' && focus.active.includes('chat-menu') && focus.id === first.id,
+      JSON.stringify({ marked, isUnread, route: focus.route, active: focus.active, open: focus.open, sameRow: focus.id === first.id }));
+    await click('#results .chat-menu');
+    await sleep(250);
+    const cleared = await click('#sheet-actions button', 'Mark read');
+    await sleep(150);
+    check('mouse marks the chat read again', cleared && !await unread() && await A.eval("acv.S.route === 'library'"));
     await A.send('Emulation.setDeviceMetricsOverride', { width: 412, height: 915, deviceScaleFactor: 2.6, mobile: true });
   }
 

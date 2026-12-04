@@ -684,16 +684,23 @@ function onScroll() {
 let deepLinked = false;
 let lastAnchor = /** @type {any} */ (null);
 
-/** Resizes and rotations reflow everything: keep the same paragraph at the top instead of the same pixel. */
-let resizeQueued = false;
+/** When the reading column reflows, keep the same paragraph at the top. */
+let resizeQueued = false, viewportWidth = innerWidth;
 function onResize() {
+  // Mobile browser controls change the height during a swipe. Restoring the last saved
+  // paragraph then would pull the reader back to where the swipe started.
+  if (innerWidth === viewportWidth) return;
+  viewportWidth = innerWidth;
   const view = S.cur;
   if (!view || S.route !== 'conv') return;
   const a = lastAnchor ?? field(view.id, 'pos');
   suppressScroll = performance.now() + 600; // reflow scroll events must not overwrite the saved position
   if (resizeQueued || !a) return;
   resizeQueued = true;
-  requestAnimationFrame(() => { resizeQueued = false; restoreAnchor(view, a); });
+  requestAnimationFrame(() => {
+    resizeQueued = false;
+    if (S.cur === view && S.route === 'conv') restoreAnchor(view, a);
+  });
 }
 
 /** Mark messages up to the bottom of the viewport as read. */
@@ -953,21 +960,28 @@ function selectMsg(/** @type {HTMLElement} */ el) {
   sel?.addRange(r);
 }
 
+/** @returns {[string, string, () => any, string?][]} */
+function chatActions(/** @type {string} */ id, /** @type {string} */ source, /** @type {string | undefined} */ url) {
+  const entry = S.byId.get(id);
+  const starred = isStarred(id);
+  const unread = !!entry && unreadOf(entry) > 0;
+  const actions = /** @type {[string, string, () => any, string?][]} */ ([
+    [unread ? 'check-check' : 'mail', unread ? 'Mark read' : 'Mark unread', () => markRead(id, unread)],
+    [starred ? 'star-off' : 'star', starred ? 'Unstar' : 'Star (keeps it offline)', () => toggleStar(id)],
+    ['link', 'Copy link', () => copy(`${location.origin}/chats/#/c/${id}`, 'Link copied')],
+  ]);
+  if (url) actions.push(['external-link', `Continue in ${srcName(source)}`, () => {}, url]);
+  return actions;
+}
+
 function convMenu() {
   const view = S.cur;
   if (!view) return;
   const { id, model } = view;
-  const entry = S.byId.get(id);
   const { m: mode, r: results } = modeOf(id);
-  const starred = isStarred(id);
-  const unread = entry && unreadOf(entry) > 0;
-  const url = model.url || entry?.url;
   openSheet(model.title || 'Chat', [
-    ...(url ? [/** @type {[string,string,()=>any,string]} */ (['external-link', `Continue in ${srcName(model.source)}`, () => {}, url])] : []),
+    ...chatActions(id, model.source, model.url || S.byId.get(id)?.url),
     ['sparkles', results ? 'Show everything' : 'Results only', () => setMode(mode, !results)],
-    [starred ? 'star-off' : 'star', starred ? 'Unstar' : 'Star (keeps it offline)', () => toggleStar(id)],
-    [unread ? 'check-check' : 'mail', unread ? 'Mark read' : 'Mark unread', () => markRead(id, !unread)],
-    ['link', 'Copy link', () => copy(`${location.origin}/chats/#/c/${id}`, 'Link copied')],
     ['refresh-cw', 'Check for updates', () => checkForUpdate(id, true)],
     ['highlighter', 'Saved & highlights', () => { location.hash = '#/saved'; }],
     ['keyboard', 'Keyboard shortcuts', () => /** @type {HTMLDialogElement} */ ($('#help-dialog')).showModal()],
@@ -982,7 +996,7 @@ function markRead(/** @type {string} */ id, /** @type {boolean} */ read) {
   const u = field(id, 'read')?.u ?? e.n - 1;
   setField(id, 'read', read ? { u: e.n - 1 } : { u: Math.min(u, e.n - 2), m: 1 });
   const view = S.views.get(id);
-  if (view && read) { view.upto = e.n - 1; markNew(view); hidePill(); }
+  if (view && read) { view.upto = e.n - 1; markNew(view); if (view === S.cur) hidePill(); }
   toast(read ? 'Marked read' : 'Marked unread');
   renderRecent();
   scheduleLibrary();
@@ -1143,10 +1157,60 @@ function openListenUrl(/** @type {string} */ url) {
 }
 
 // ------------------------------------------------------------------ library
+function bindRowSwipes(/** @type {HTMLElement} */ list) {
+  /** @type {{ row: HTMLElement, id: number, x: number, y: number } | null} */
+  let swipe = null;
+  let suppressClick = false;
+  const threshold = 72;
+  list.addEventListener('pointerdown', (e) => {
+    if (!e.isPrimary) return;
+    suppressClick = false;
+    const row = /** @type {HTMLElement} */ (e.target).closest('.row');
+    swipe = e.pointerType === 'touch' && row instanceof HTMLElement && !drag
+      ? { row, id: e.pointerId, x: e.clientX, y: e.clientY } : null;
+  });
+  list.addEventListener('pointermove', (e) => {
+    if (!swipe || e.pointerId !== swipe.id || !swipe.row.isConnected) return;
+    const dx = e.clientX - swipe.x, dy = e.clientY - swipe.y;
+    if (!suppressClick) {
+      if (Math.hypot(dx, dy) < 12) return;
+      if (Math.abs(dx) < Math.abs(dy) * 1.5) { swipe = null; return; }
+      suppressClick = true; // a horizontal drag must never open the row, even below the commit threshold
+    }
+    swipe.row.dataset.swipeAction = dx >= 0 ? 'Mark read' : 'Mark unread';
+    swipe.row.classList.toggle('swipe-ready', Math.abs(dx) >= threshold && Math.abs(dx) >= Math.abs(dy) * 1.5);
+  });
+  const finish = (/** @type {PointerEvent} */ e) => {
+    if (!swipe || e.pointerId !== swipe.id) return;
+    const { row, x, y } = swipe;
+    swipe = null;
+    delete row.dataset.swipeAction;
+    row.classList.remove('swipe-ready');
+    const dx = e.clientX - x, dy = e.clientY - y;
+    if (e.type === 'pointerup' && suppressClick && row.isConnected && row.dataset.id &&
+        Math.abs(dx) >= threshold && Math.abs(dx) >= Math.abs(dy) * 1.5) {
+      markRead(row.dataset.id, dx > 0);
+    }
+  };
+  for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) list.addEventListener(type, finish);
+  list.addEventListener('click', (e) => {
+    if (!suppressClick || !e.detail) return;
+    suppressClick = false;
+    e.preventDefault();
+    e.stopImmediatePropagation();
+  }, true);
+}
+
 let libTimer = 0;
 function scheduleLibrary() {
   clearTimeout(libTimer);
   libTimer = setTimeout(renderLibrary, 60);
+}
+
+function focusChatMenu(/** @type {string} */ id) {
+  if (!$('#library').getClientRects().length) return;
+  const menu = $(`#results .chat-menu[data-id="${CSS.escape(id)}"]`) ?? $('#filters button[aria-pressed="true"]');
+  menu.focus({ preventScroll: true });
 }
 
 function filterFn(/** @type {string} */ f) {
@@ -1215,8 +1279,10 @@ function renderLibrary() {
   const curId = S.cur?.id;
   const note = q && fuzzy && sort !== 'relevance' && list.length
     ? `<li class="note">No title contains all of those words. Closest matches:</li>` : '';
+  const menuId = document.activeElement?.matches('#results .chat-menu') ? /** @type {HTMLElement} */ (document.activeElement).dataset.id : null;
   $('#results').innerHTML = note + shown.map((e, k) => rowHtml(e, q, fuzzy, k === 0 && q ? ' sel' : '', e.id === curId, false, manual)).join('') ||
     `<li class="empty">${S.entries.length ? 'No matches.' : 'Loading the index…'}</li>`;
+  if (menuId) focusChatMenu(menuId);
   /** @type {HTMLButtonElement} */ ($('#more-results')).hidden = manual || list.length <= S.shown;
   $('#more-results').textContent = `Show more (${fmt(list.length - S.shown)})`;
   const unread = S.entries.filter((e) => unreadOf(e) > 0).length;
@@ -1249,10 +1315,11 @@ function rowHtml(/** @type {any} */ e, /** @type {string} */ q, /** @type {boole
   const flags = (S.cached.has(e.id) ? `<span title="Available offline">⬇</span>` : '') +
     (field(e.id, 'bookmarks')?.length || field(e.id, 'highlights')?.length ? `<span class="flag" title="Bookmarks / highlights"><svg class="i"><use href="icons.svg#bookmark"/></svg></span>` : '');
   const star = `<button class="star${starred ? ' on' : ''}" data-id="${escapeHtml(e.id)}" aria-pressed="${starred}" title="${starred ? 'Unstar' : 'Star (keeps it offline)'}" aria-label="Star"><svg class="i"><use href="icons.svg#star"/></svg></button>`;
+  const menu = opened ? '' : `<button class="icon-btn chat-menu" data-id="${escapeHtml(e.id)}" title="Chat actions" aria-label="Actions for ${escapeHtml(title)}" aria-haspopup="dialog">${icon('ellipsis-vertical')}</button>`;
   const html = `<li><a class="row src-${e.source}${unread ? ' unread' : ''}${sel}${current ? ' current' : ''}" href="#/c/${encodeURIComponent(e.id)}" data-id="${escapeHtml(e.id)}">` +
     `<span class="src" title="${srcName(e.source)}">${badge(e.source)}</span><span class="t">${t}</span>` +
     (unread ? `<span class="badge" title="Unread messages">${unread} new</span>` : '<span></span>') +
-    `<span class="m"><span>${opened ? `read ${rel(field(e.id, 'opened'))}` : rel(updatedAt(e))}</span><span>${e.n} msg${e.n > 1 ? 's' : ''}</span><span>${bytes(e.size)}</span>${flags}</span>${progress}</a>${star}</li>`;
+    `<span class="m"><span>${opened ? `read ${rel(field(e.id, 'opened'))}` : rel(updatedAt(e))}</span><span>${e.n} msg${e.n > 1 ? 's' : ''}</span><span>${bytes(e.size)}</span>${flags}</span>${progress}</a>${star}${menu}</li>`;
   return grip ? html.replace('<li>', `<li><button class="grip" data-id="${escapeHtml(e.id)}" title="Drag to reorder (or focus and use ↑ ↓)" aria-label="Reorder"><svg class="i"><use href="icons.svg#grip-vertical"/></svg></button>`) : html;
 }
 
@@ -1602,6 +1669,18 @@ function bind() {
     });
   }
   const results = $('#results');
+  bindRowSwipes(results);
+  results.addEventListener('click', (e) => {
+    const button = /** @type {HTMLElement} */ (e.target).closest('.chat-menu');
+    const entry = S.byId.get(button?.dataset.id ?? '');
+    if (!entry) return;
+    openSheet(entry.title || entry.file || 'Chat', [
+      ...chatActions(entry.id, entry.source, S.views.get(entry.id)?.model.url || entry.url),
+      ['headphones', 'Listen', () => openListen(entry.id, 'from')],
+    ]);
+    // The list can be rebuilt while the dialog is open, removing the original button.
+    $('#sheet').addEventListener('close', () => focusChatMenu(entry.id), { once: true });
+  });
   results.addEventListener('pointerdown', (e) => {
     const g = /** @type {HTMLElement} */ (e.target).closest('.grip');
     if (g instanceof HTMLElement) startDrag(g, e);

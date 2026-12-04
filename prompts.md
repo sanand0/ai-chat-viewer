@@ -1,5 +1,18 @@
 # Prompts
 
+## Improve UI, 04 Dec 2026
+
+<!--
+cd ~/code/ai-chat-viewer
+codex --model gpt-6.2-sol --config model_reasoning_effort=medium
+-->
+
+On mobile, when I change scrolling direction, the page jumps. If I swipe to move down and swipe again to move down and so on, it's fine. But at any point I swipe up, it jumps after the swipe up. Similarly for the reverse operation. Fix this.
+
+Allow swiping to mark as read or unread. Provide a menu in the list to do this and other operations using the mouse.
+
+<!-- codex resume 01a24043-168f-7881-ab4a-7872149249bb -->
+
 ## Sync via git, 04 Dec 2026
 
 <!--

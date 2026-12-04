@@ -1,12 +1,12 @@
 # Install / update AI Chat Viewer on Plutonium. Run by `just plutonium` over SSH (admin session) after it
 # uploads the tracked files to C:\code\ai-chat-viewer.new. Idempotent.
-#   - Swaps C:\code\ai-chat-viewer for the new copy (it is a deploy target, not a git checkout)
+#   - Swaps C:\code\ai-chat-viewer.live for the new copy
 #   - Installs machine config to ~/.config/ai-chat-viewer/config.json
 #   - Runs `acv.py serve` on 127.0.0.1:8768 as a non-admin S4U scheduled task (same pattern as Tailrun)
 #   - Exposes it only via Tailscale Serve: https://plutonium.tail87dc61.ts.net:8443/ (tailnet only, no Funnel)
 $ErrorActionPreference = 'Stop'
 $new = 'C:\code\ai-chat-viewer.new'
-$dir = 'C:\code\ai-chat-viewer'
+$dir = 'C:\code\ai-chat-viewer.live'
 $task = 'AIChatViewer'
 $port = 8768
 $logDir = "$env:LOCALAPPDATA\ai-chat-viewer"

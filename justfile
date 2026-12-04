@@ -36,7 +36,7 @@ graphene:
     tailscale serve status | grep -q "ai-chat-viewer/www" || sudo tailscale serve --bg --https=8443 "$HOME/.local/share/ai-chat-viewer/www"
     tailscale serve status
 
-# Plutonium: upload tracked files, then install/restart via deploy/plutonium.ps1
+# Plutonium: stage the working files, then install/restart from the separate live copy
 plutonium:
     ssh plutonium "powershell -NoProfile -Command \"Remove-Item -Recurse -Force C:\code\ai-chat-viewer.new -ErrorAction SilentlyContinue; New-Item -ItemType Directory C:\code\ai-chat-viewer.new | Out-Null\""
     git ls-files -co --exclude-standard -z | tar --null -czf - -T - | ssh plutonium "C:\Windows\System32\tar.exe -xzf - -C C:\code\ai-chat-viewer.new"

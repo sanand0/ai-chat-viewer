@@ -52,7 +52,7 @@ just dev          # local loopback server at http://127.0.0.1:8799/chats/ (Graph
 
 - Graphene: `systemctl --user status ai-chat-viewer-index.path ai-chat-viewer-index.timer`; `journalctl --user -u ai-chat-viewer-index`.
 - Plutonium: scheduled task `AIChatViewer` runs `deploy/serve.cmd` and logs to `%LOCALAPPDATA%\ai-chat-viewer\serve.log`. The state DB is `~/.local/share/ai-chat-viewer/state.sqlite`.
-- `C:\code\ai-chat-viewer` is a deploy target that's replaced on every deploy, not a git checkout.
+- `C:\code\ai-chat-viewer.live` serves the files copied by `just deploy`, including uncommitted changes. Pull updates in the separate Git checkout at `C:\code\ai-chat-viewer`.
 - One-time on Graphene (root): `sudo tailscale serve --bg --https=8443 ~/.local/share/ai-chat-viewer/www`. `just graphene` runs it only if the route is missing.
 
 ## Security

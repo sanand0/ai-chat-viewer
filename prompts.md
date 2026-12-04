@@ -1,5 +1,19 @@
 # Prompts
 
+## Sync via git, 04 Dec 2026
+
+<!--
+cd ~/code/ai-chat-viewer
+codex --model gpt-6.2-sol --config model_reasoning_effort=medium
+-->
+
+Currently, ai-chat-viewer uses `just deploy` to sync from graphene to Plutonium.
+But I've modified Plutonium so that ~/code/ai-chat-viewer on Plutonium is a git clone of this repo.
+Elegantly and minimally modify `just deploy` to files over without breaking the git repo on Plutonium;
+and when we later commit and push, and pull on Plutonium, it should work without errors.
+
+<!-- codex resume 01a23ea3-3c02-7d51-9bbe-dfecfde77b23 -->
+
 ## Shortcut for original chat, starred, and views, 02 Dec 2026
 
 <!--
